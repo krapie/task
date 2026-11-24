@@ -10,7 +10,7 @@ import { TranslateError, translateTexts } from './translate.js'
 import { startMetricsServer, telemetry, withSpan } from './telemetry.js'
 import { poolOptions, warmPool } from './pool.js'
 import { noteAccess, NOTE_EDIT_AUDIT_WINDOW_MINUTES } from './notes-access.js'
-import { ACTIVE as RESERVATION_ACTIVE, FINISHED as RESERVATION_FINISHED, STATES as RESERVATION_STATES, canMove, jobFromInput, pushFor } from './reservations.js'
+import { ACTIVE as RESERVATION_ACTIVE, FINISHED as RESERVATION_FINISHED, STATES as RESERVATION_STATES, canMove, jobFromInput, pushFor, kstDate, seriesPlan, seriesPush } from './reservations.js'
 import { AGENT_LOGIN_STATUSES, SEED_SITES, allowedDomains, duplicateOf, siteChanges, siteFromInput, tooManyDomains } from './browser-sites.js'
 
 const PORT = process.env.PORT || 3000
@@ -111,8 +111,73 @@ async function initReservations() {
       created_by TEXT NOT NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
-    CREATE INDEX IF NOT EXISTS reservation_jobs_state ON reservation_jobs (state, fire_at)
+    CREATE INDEX IF NOT EXISTS reservation_jobs_state ON reservation_jobs (state, fire_at);
+    ALTER TABLE reservation_jobs ADD COLUMN IF NOT EXISTS series_id TEXT;
+    CREATE TABLE IF NOT EXISTS reservation_series (
+      id TEXT PRIMARY KEY,
+      shop_name TEXT NOT NULL,
+      shop_url TEXT NOT NULL,
+      party INTEGER NOT NULL,
+      slots TEXT[] NOT NULL,
+      open_time TEXT NOT NULL,
+      ends_on TEXT NOT NULL,
+      state TEXT NOT NULL DEFAULT 'active',
+      last_date TEXT,
+      note TEXT NOT NULL DEFAULT '',
+      created_by TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
   `)
+}
+
+// The daily series: once every 5 minutes, make the next day's job for each active series (see reservations.js, seriesPlan). The claim
+// on last_date is one UPDATE, so a job is made once even if two ticks overlap; a job that already exists for the shop and day (a card
+// job, a SQL job) is kept and no second one is made.
+let seriesTicking = false
+async function seriesTick() {
+  if (seriesTicking) return
+  seriesTicking = true
+  try {
+    const { rows } = await pool.query("SELECT * FROM reservation_series WHERE state = 'active' ORDER BY created_at")
+    for (const s of rows) {
+      // Its own jobs, and any job (a card, SQL) for the same shop from the day the series began: a reservation acquired any way ends it.
+      const jobs = (await pool.query('SELECT date, state FROM reservation_jobs WHERE series_id = $1 OR (shop_url = $2 AND date >= $3)', [s.id, s.shop_url, kstDate(new Date(s.created_at))])).rows
+      const plan = seriesPlan(s, jobs)
+      if (plan.action === 'done' || plan.action === 'ended') {
+        const upd = await pool.query("UPDATE reservation_series SET state = $2 WHERE id = $1 AND state = 'active'", [s.id, plan.action])
+        const msg = upd.rowCount ? seriesPush(s, plan.action) : null
+        if (msg) sendPushToAll({ ...msg, tag: 'reservation', url: '/#/assistant' }).catch((err) => console.error(`series push: ${err.message}`))
+        continue
+      }
+      if (plan.action !== 'create') continue
+      const claim = await pool.query("UPDATE reservation_series SET last_date = $2 WHERE id = $1 AND state = 'active' AND (last_date IS NULL OR last_date < $2) RETURNING id", [s.id, plan.date])
+      if (!claim.rowCount) continue
+      let j
+      try {
+        j = jobFromInput({ shop_name: s.shop_name, shop_url: s.shop_url, party: s.party, slots: s.slots, open_time: s.open_time, date: plan.date, mode: 'live' }, allowedDomains((await listSites()).filter((x) => x.enabled)))
+      } catch (err) {
+        await pool.query("UPDATE reservation_series SET state = 'paused', note = $2 WHERE id = $1", [s.id, String(err.message).slice(0, 200)])
+        sendPushToAll({ ...seriesPush(s, 'paused', err.message), tag: 'reservation', url: '/#/assistant' }).catch(() => {})
+        continue
+      }
+      const dup = await pool.query("SELECT 1 FROM reservation_jobs WHERE shop_url = $1 AND date = $2 AND state <> 'cancelled'", [j.shop_url, j.date])
+      if (dup.rowCount) continue
+      const id = randomUUID()
+      try {
+        await pool.query('INSERT INTO reservation_jobs (id, shop_name, shop_url, party, slots, open_time, date, fire_at, mode, created_by, series_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)', [id, j.shop_name, j.shop_url, j.party, j.slots, j.open_time, j.date, j.fire_at, j.mode, s.created_by, s.id])
+      } catch (err) {
+        // The day was claimed but no job exists: give the claim back so the next tick tries again.
+        await pool.query('UPDATE reservation_series SET last_date = $3 WHERE id = $1 AND last_date = $2', [s.id, plan.date, s.last_date]).catch(() => {})
+        throw err
+      }
+      await pool.query('INSERT INTO audit_log (event) VALUES ($1)', [`reservation_series_job:${s.id}:${id}`]).catch(() => {})
+      console.log(`reservation series ${s.id}: job ${id} for ${j.date}`)
+    }
+  } catch (err) {
+    console.error(`reservation series: ${err.message}`)
+  } finally {
+    seriesTicking = false
+  }
 }
 
 async function initDb() {
@@ -266,6 +331,8 @@ async function initDb() {
   await pool.query('CREATE INDEX IF NOT EXISTS notes_fts_idx ON notes USING GIN (fts)')
   await initBrowserSites()
   await initReservations()
+  setTimeout(seriesTick, 60_000).unref()
+  setInterval(seriesTick, 5 * 60_000).unref()
   await pool.query('CREATE EXTENSION IF NOT EXISTS pg_trgm').then(
     () => pool.query(`CREATE INDEX IF NOT EXISTS notes_trgm_idx ON notes USING GIN ((coalesce(title, '') || ' ' || body) gin_trgm_ops)`),
   ).catch(err => console.warn('notes pg_trgm:', err.message))
@@ -2015,11 +2082,23 @@ app.post('/internal/assistant/browser-sites/:id/login-status', operatorAuth, asy
 // The owner's approval is the passkey session that creates the job (the card in the Assistant tab). The job may only confirm a
 // reservation that costs nothing, on Catch Table, for the shop, day, party and slots written here (reservations.js, and the
 // operator's reservation_confirm checks the page against them). Cancel ends it at once.
-const jobView = r => ({ id: r.id, shop_name: r.shop_name, shop_url: r.shop_url, party: r.party, slots: r.slots, open_time: r.open_time, date: r.date, mode: r.mode, fire_at: r.fire_at, state: r.state, result: r.result, attempts: r.attempts, created_by: r.created_by, created_at: r.created_at })
+const jobView = r => ({ series_id: r.series_id ?? null, id: r.id, shop_name: r.shop_name, shop_url: r.shop_url, party: r.party, slots: r.slots, open_time: r.open_time, date: r.date, mode: r.mode, fire_at: r.fire_at, state: r.state, result: r.result, attempts: r.attempts, created_by: r.created_by, created_at: r.created_at })
 
 app.get('/api/assistant/reservations', stepUpAuth, async (_req, res) => {
   const { rows } = await pool.query('SELECT * FROM reservation_jobs ORDER BY fire_at DESC LIMIT 30')
   res.json({ reservations: rows.map(jobView) })
+})
+
+app.get('/api/assistant/reservation-series', stepUpAuth, async (_req, res) => {
+  const { rows } = await pool.query('SELECT * FROM reservation_series ORDER BY created_at DESC LIMIT 10')
+  res.json({ series: rows })
+})
+
+app.delete('/api/assistant/reservation-series/:id', stepUpAuth, async (req, res) => {
+  const { rowCount } = await pool.query("UPDATE reservation_series SET state = 'cancelled', note = 'cancelled by the owner' WHERE id = $1 AND state IN ('active','paused')", [req.params.id])
+  if (!rowCount) return res.status(404).json({ error: 'no such running series' })
+  await audit(`reservation_series_cancel:${req.params.id}`, req)
+  res.json({ ok: true })
 })
 
 app.post('/api/assistant/reservations', stepUpAuth, async (req, res) => {

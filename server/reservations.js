@@ -65,3 +65,30 @@ export function pushFor(job, to) {
     default: return null
   }
 }
+
+// ── A daily series (2026-11-25) ──────────────────────────────────────────
+// The owner approved ONE series with the passkey (a row in reservation_series: the shop, party, slots, opening time and the last day).
+// From then on task-api makes each day's job itself, with the very same limits as a card job: mode live (never must-go), Catch Table
+// only, a site on the browser's list, a reservation that costs nothing, one job per shop and day. It stops when a job of the series
+// succeeded (the reservation is acquired), after its last day, or when the owner cancels it.
+export const SERIES_STATES = ['active', 'paused', 'done', 'ended', 'cancelled']
+
+// What the series should do now. `jobs` are its own jobs ({date, state}). Pure.
+export function seriesPlan(series, jobs, now = new Date()) {
+  if (jobs.some((j) => j.state === 'succeeded')) return { action: 'done' }
+  const today = kstDate(now)
+  if (today > series.ends_on) return { action: 'ended' }
+  // today's job while its opening has not passed (plus the window), otherwise tomorrow's
+  const date = now.getTime() <= fireAt(today, series.open_time).getTime() + WINDOW_MIN * 60_000 ? today : kstDate(new Date(now.getTime() + 86_400_000))
+  if (date > series.ends_on) return { action: 'ended' }
+  if (series.last_date && series.last_date >= date) return { action: 'wait' }
+  return { action: 'create', date }
+}
+
+export const seriesPush = (series, to, why = '') => {
+  const shop = series.shop_name
+  if (to === 'done') return { title: `예약 시리즈 완료: ${shop}`, body: '예약을 잡았습니다. 시리즈를 멈췄습니다.' }
+  if (to === 'ended') return { title: `예약 시리즈 종료: ${shop}`, body: `마지막 날(${series.ends_on})까지 예약을 잡지 못했습니다.` }
+  if (to === 'paused') return { title: `예약 시리즈 중지: ${shop}`, body: String(why).slice(0, 200) }
+  return null
+}
