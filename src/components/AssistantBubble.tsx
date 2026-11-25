@@ -62,7 +62,7 @@ export default function AssistantBubble({ isAuth, onOpenTab }: { isAuth: boolean
   const last = chat.turns[chat.turns.length - 1]
   const earlier = chat.turns.length - 1
 
-  // Also keeps the lock timers (background, expiry) running while only the button is used.
+  // Also keeps the expiry lock timer running while only the button is used.
   const { unlocked, busy: unlocking, error, unlock: doUnlock } = useStepUp('assistant', isAuth, () => setInput(''))
   const unlock = () => { markReopen(); void doUnlock() }
 

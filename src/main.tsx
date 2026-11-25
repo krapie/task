@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import './colors_and_type.css'
 import './index.css'
 import App from './App.tsx'
+import { startStepUpSession } from './lib/stepUpSession'
 
 async function boot() {
   // Staging build (vite --mode staging): the API is answered by MSW from synthetic data (docs/staging.md).
@@ -12,6 +13,7 @@ async function boot() {
     await (await import('./mocks/browser')).startMocks()
   }
 
+  startStepUpSession()
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <App />

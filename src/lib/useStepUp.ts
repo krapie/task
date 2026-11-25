@@ -1,15 +1,18 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { api, STEP_UP_EVENT, type StepUpView } from './api'
+import { addBeforeLock, lockStepUp } from './stepUpSession'
 
 // Passkey step-up lock shared by the Assets and Health tabs. The tab itself
 // renders without a passkey, but with placeholders only: the view must not
 // fetch anything until `unlocked`, and `onLock` must drop every fetched value
 // (not just mask it) so a locked tab holds nothing sensitive in memory.
 //
-// Locks on: the Lock button, the tab going to the background (no amounts in
-// an app-switcher screenshot), and the end of the 1-hour passkey session. There
-// is no idle lock and no refresh. `beforeLock` lets a view save its unsaved work first (Notes autosave). Locking also tells auth to forget the passkey
-// check, so every unlock after a lock needs a fresh passkey and gets a full hour.
+// Locks on: the Lock button, the app leaving the screen (stepUpSession.ts: at
+// once on a desktop, after 15 minutes away on a touch device), and the end of
+// the 1-hour passkey session. There is no idle lock and no refresh. `beforeLock`
+// lets a view save its unsaved work first, also when the app only leaves the
+// screen (Notes autosave). Locking also tells auth to forget the passkey check,
+// so every unlock after a lock needs a fresh passkey and gets a full hour.
 export function useStepUp(view: StepUpView, isAuth: boolean, onLock: () => void, returnTo?: () => string | undefined, beforeLock?: () => void) {
   const [unlocked, setUnlocked] = useState(() => api.assets.hasToken())
   const [busy, setBusy] = useState(false)
@@ -24,14 +27,13 @@ export function useStepUp(view: StepUpView, isAuth: boolean, onLock: () => void,
   beforeLockRef.current = beforeLock
 
   const lock = useCallback(() => {
-    // Runs while the step-up token is still there: a view can start its last save with it (the request keeps
-    // the token it was sent with). It must start the request synchronously.
-    beforeLockRef.current?.()
-    api.passkey.lock()
-    api.assets.clearToken()
+    lockStepUp()
     setUnlocked(false)
     onLockRef.current()
   }, [])
+
+  // Registered, not called from here: the last save must run before whoever locks clears the token.
+  useEffect(() => addBeforeLock(() => beforeLockRef.current?.()), [])
 
   const returnToRef = useRef(returnTo)
   returnToRef.current = returnTo
@@ -81,14 +83,6 @@ export function useStepUp(view: StepUpView, isAuth: boolean, onLock: () => void,
     if (isAuth && !unlocked && api.passkey.takeUnlockPending(view)) void unlock()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAuth])
-
-  useEffect(() => {
-    function onVisibility() {
-      if (document.hidden) lock()
-    }
-    document.addEventListener('visibilitychange', onVisibility)
-    return () => document.removeEventListener('visibilitychange', onVisibility)
-  }, [lock])
 
   useEffect(() => {
     if (!unlocked) return

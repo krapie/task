@@ -4357,3 +4357,19 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, [tabindex]
 .tx-status { white-space: nowrap; text-transform: none; letter-spacing: 0; font-weight: 400; }
 .as-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--kp-space-2); }
 .ck-head { display: flex; align-items: center; justify-content: space-between; gap: var(--kp-space-2); }
+
+/* Touch devices: while the unlocked app is off screen it is covered, so the app-switcher picture shows nothing private */
+html.kp-covered::after {
+  content: 'π';
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--kp-bg);
+  color: var(--kp-fg);
+  font-family: var(--kp-font-sans);
+  font-size: 48px;
+  font-weight: 600;
+}

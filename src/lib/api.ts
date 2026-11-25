@@ -1,4 +1,5 @@
 import { trackInflight } from './inflight'
+import { keepsOpenAway, lapsed, readMarker, writeMarker } from './stepUpMarker'
 import type { AssistantApproval, AssistantConversation, BrowserSite, BrowserSiteInput, ReservationInput, ReservationJob, BrowserStreamEvent, AssistantChoice, AssistantEvent, AssistantFolder, AssistantProfile, BrowserInput, BrowserState, Note, NoteSummary, AssistantSummary, Template, Addition, Settings, ExportData, DailyData, Slot, CalendarEvent, Recurrence, MailAccount, MailItem, MailThread, MailCategory, MailUnreadCounts, MailSenderRule, MailSyncStatus, NewsItem, TodoItem, GoalPeriod, GoalCategory, GoalItem, AssetSummary, FinanceStatus, FinanceNotifySettings, HealthSummary, HealthReport, PushDevice, TraderSummary } from '../types'
 
 // Sign-in is on auth.kevinprk.com. Its session cookie (host-only on auth,
@@ -123,11 +124,13 @@ async function reqInner<T>(method: string, path: string, body?: unknown): Promis
 // The step-up token (Assets + Health share it) is deliberately memory-only,
 // never localStorage — unlike the regular session token, a leaked copy of
 // this one grants financial and health data directly with no further check.
-// A page reload forces a fresh passkey check, which is the intended tradeoff
-// for a high-sensitivity token. The token lives until 1 hour after the passkey
-// check (no refresh past that). useStepUp also clears it on backgrounding
-// (visibilitychange). Every lock also clears the passkey check on auth, so the
-// next unlock needs a fresh passkey and gets a full hour.
+// A desktop page reload forces a fresh passkey check, which is the intended
+// tradeoff for a high-sensitivity token. The token lives until 1 hour after the passkey
+// check (no refresh past that). It is also dropped when the app leaves the screen:
+// at once on a desktop, after 15 minutes away on a touch device (stepUpSession.ts;
+// a restart inside that time mints it again without a prompt). Every lock also
+// clears the passkey check on auth, so the next unlock needs a fresh passkey and
+// gets a full hour.
 export type StepUpView = 'assets' | 'health' | 'trader' | 'overview' | 'assistant'
 const STEP_UP_PENDING = 'task-step-up-pending'
 
@@ -150,13 +153,63 @@ const stepUpChanged = () => window.dispatchEvent(new Event(STEP_UP_EVENT))
 export function setAssetToken(token: string, expiresInSec: number) {
   _assetToken = token
   _assetTokenExpiresAt = Date.now() + expiresInSec * 1000
+  if (keepsOpenAway()) writeMarker(Date.now())
   stepUpChanged()
 }
 export function clearAssetToken() {
   const had = _assetToken !== null
   _assetToken = null
   _assetTokenExpiresAt = 0
-  if (had) stepUpChanged()
+  if (!had) return // a restart that has not restored yet keeps its marker
+  if (readMarker() !== 0) writeMarker(null)
+  stepUpChanged()
+}
+
+// Tell auth to forget the passkey check. The marker says the lock is owed until auth has answered, so a lock
+// that failed (offline, the page unloading) is sent again before any new step-up token is asked for.
+let _lockSent: Promise<boolean> | null = null
+function sendStepUpLock(): Promise<boolean> {
+  writeMarker(0)
+  const sent = fetch(`${AUTH_URL}/api/step-up/lock`, { method: 'POST', credentials: 'include', keepalive: true, signal: AbortSignal.timeout(TOKEN_TIMEOUT_MS) })
+    .then(res => res.ok || res.status === 401, () => false) // 401: no session, so nothing to forget
+    .then(done => {
+      if (done && readMarker() === 0) writeMarker(null)
+      return done
+    })
+  _lockSent = sent
+  void sent.finally(() => { if (_lockSent === sent) _lockSent = null })
+  return sent
+}
+// False: an earlier session still has to be locked and auth cannot be reached.
+async function settleStepUpLock(): Promise<boolean> {
+  if (_lockSent) await _lockSent
+  const at = readMarker()
+  return at === null || !lapsed(at) ? true : sendStepUpLock()
+}
+
+// After a restart on a touch device: unlock again if the app was away for less than the limit and auth still
+// counts the passkey check. Never leaves the page for the passkey prompt.
+let _restoring: Promise<void> | null = null
+function restoreStepUp(): Promise<void> {
+  _restoring ??= (async () => {
+    if (!keepsOpenAway() || hasAssetToken()) return
+    const at = readMarker()
+    if (at === null) return
+    if (lapsed(at)) { await settleStepUpLock(); return }
+    const res = await fetch(tokenURL(true, location.href), { credentials: 'include', signal: AbortSignal.timeout(TOKEN_TIMEOUT_MS) })
+    if (res.status === 401 || res.status === 403) {
+      if (readMarker() === at) writeMarker(null)
+      return
+    }
+    const data = (await res.json()) as Partial<TokenResponse>
+    const now = readMarker() // the request may have slept through the limit
+    if (res.ok && data.access_token && data.expires_in && now !== null && !lapsed(now) && !hasAssetToken()) {
+      setAssetToken(data.access_token, data.expires_in)
+    }
+  })()
+    .catch(() => { /* offline: the marker stays, the next return tries again */ })
+    .finally(() => { _restoring = null })
+  return _restoring
 }
 export function hasAssetToken(): boolean {
   return Boolean(_assetToken) && Date.now() < _assetTokenExpiresAt
@@ -165,9 +218,34 @@ export function assetTokenRemainingMs(): number {
   return Math.max(0, _assetTokenExpiresAt - Date.now())
 }
 
+// A phone that leaves the app can break a request in flight. The unlock survives that now, so a read is sent
+// once more when the app is back, instead of leaving the view on "failed".
+let _hides = 0
+document.addEventListener('visibilitychange', () => { if (document.hidden) _hides++ })
+const backOnScreen = () => new Promise<void>(resolve => {
+  const go = () => {
+    if (document.hidden) return
+    document.removeEventListener('visibilitychange', go)
+    setTimeout(resolve, 1000) // the network needs a moment
+  }
+  document.addEventListener('visibilitychange', go)
+  go()
+})
+
 // `token`: send this step-up token instead of the current one (a save that was asked for before a lock still
 // has to go out with the token it was asked for with).
 async function assetReq<T>(method: string, path: string, body?: unknown, token?: string): Promise<T> {
+  const hides = _hides
+  try {
+    return await assetReqOnce<T>(method, path, body, token)
+  } catch (err) {
+    if (method !== 'GET' || hides === _hides || !(err instanceof TypeError)) throw err // TypeError: the network
+    await backOnScreen()
+    return assetReqOnce<T>(method, path, body, token) // throws ASSET_SESSION_EXPIRED if it locked meanwhile
+  }
+}
+
+async function assetReqOnce<T>(method: string, path: string, body?: unknown, token?: string): Promise<T> {
   if (!token && !hasAssetToken()) {
     clearAssetToken()
     throw new Error('ASSET_SESSION_EXPIRED')
@@ -191,7 +269,7 @@ async function assetReq<T>(method: string, path: string, body?: unknown, token?:
     throw new Error((err as { error?: string }).error ?? res.statusText)
   }
   if (res.status === 204) return undefined as T
-  return res.json() as Promise<T>
+  return await (res.json() as Promise<T>)
 }
 
 // Notes: the plain session reaches the notes that are not hidden, the step-up token (while unlocked) all of
@@ -391,6 +469,7 @@ export const api = {
     // inside it re-mints the rest without a prompt, never extended; Lock ends it). Otherwise the browser goes to auth for a passkey prompt and
     // comes back to the page it left (returnTo), where useStepUp retries automatically.
     authenticate: async (view: StepUpView, returnTo = stepUpReturn()) => {
+      if (!(await settleStepUpLock())) throw new Error('Could not lock the earlier session. Check the connection and try again.')
       const res = await fetch(tokenURL(true, returnTo), { credentials: 'include' })
       const data = (await res.json().catch(() => ({}))) as Partial<TokenResponse>
       if (res.ok && data.access_token && data.expires_in) {
@@ -398,6 +477,7 @@ export const api = {
         return
       }
       if (data.login_url) {
+        writeMarker(null) // an old timestamp must not lock the passkey check made on the way
         sessionStorage.setItem(STEP_UP_PENDING, view)
         location.assign(data.login_url)
         throw new Error('REDIRECTING')
@@ -410,8 +490,9 @@ export const api = {
     // the token is dropped locally either way.
     lock: (): void => {
       if (!hasAssetToken()) return
-      void fetch(`${AUTH_URL}/api/step-up/lock`, { method: 'POST', credentials: 'include', keepalive: true }).catch(() => {})
+      void sendStepUpLock()
     },
+    restore: restoreStepUp,
     // Set before leaving for the auth passkey prompt; consumed on return by
     // the view that started it.
     takeUnlockPending: (view: StepUpView): boolean => {

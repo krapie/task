@@ -19,6 +19,7 @@ import AssistantView from './components/AssistantView'
 import NotesView from './components/NotesView'
 import { setChoice as setChatChoice, startNew as startNewChat, TASK_DATA_CHANGED } from './lib/assistantStore'
 import AssistantBubble from './components/AssistantBubble'
+import { lockStepUp } from './lib/stepUpSession'
 import { Icon } from './components/Icons'
 import { DialogHost, Loading, LoadingBar, StatusScreen, ToastHost } from './components/Ui'
 import { fetchSettled, trackMutation } from './lib/mutationGate'
@@ -239,7 +240,7 @@ export default function App() {
 
   // A request found the session gone: drop to guest mode without reloading the page.
   useEffect(() => {
-    const onLost = () => { setAuthState('out'); setUsername(null) }
+    const onLost = () => { lockStepUp(); setAuthState('out'); setUsername(null) }
     window.addEventListener(AUTH_LOST_EVENT, onLost)
     return () => window.removeEventListener(AUTH_LOST_EVENT, onLost)
   }, [])
@@ -517,6 +518,7 @@ export default function App() {
   }
 
   function handleSignOut() {
+    lockStepUp() // a phone does not lock just by leaving the page
     setLeaving('out')
     storage.cache.clear()
     api.auth.signOut()

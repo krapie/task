@@ -32,7 +32,11 @@ const EMPTY: AssistantState = { choice: 'auto', chat: NEW_CHAT, list: null, live
 let state: AssistantState = EMPTY
 let abort: AbortController | null = null
 let poll: ReturnType<typeof setInterval> | null = null
+let pollFailed = false
 const listeners = new Set<() => void>()
+
+const writesDone = (turns: AssistantTurn[]) =>
+  turns.reduce((n, t) => n + t.parts.filter(p => p.kind === 'tool' && p.result && !p.result.error && WRITE_TOOLS.test(p.name)).length, 0)
 
 function set(patch: Partial<AssistantState>) {
   state = { ...state, ...patch }
@@ -52,9 +56,13 @@ function syncPolling() {
       if (!id) return
       api.assistant.get(id).then(c => {
         if (state.chat.id !== id) return
-        set({ chat: chatOf(c, state.chat) })
+        // The poll also follows a turn whose stream broke: reload the screens it changed meanwhile.
+        if (writesDone(c.turns) > writesDone(state.chat.turns)) window.dispatchEvent(new Event(TASK_DATA_CHANGED))
+        // A failed request (the phone's network is not back yet) clears itself with the next good poll.
+        set(pollFailed ? { chat: chatOf(c, state.chat), error: null } : { chat: chatOf(c, state.chat) })
+        pollFailed = false
         if (c.turns[c.turns.length - 1]?.state !== 'streaming') void refreshList()
-      }, failure)
+      }, err => { pollFailed = true; failure(err) })
     }, POLL_MS)
   } else if (!want && poll) {
     clearInterval(poll)
@@ -111,6 +119,7 @@ export async function refreshList() {
 
 export async function open(id: string) {
   if (state.chat.id === id) return
+  pollFailed = false
   set({ chat: { id, title: '', turns: [], profile: state.list?.find(c => c.id === id)?.profile ?? null }, loading: true, error: null })
   try {
     const c = await api.assistant.get(id)
@@ -181,13 +190,20 @@ export async function ask(question: string) {
     update(t => applyEvent(t, e))
   }
 
+  // The stream broke although the owner did not stop it (the phone left the app): once the server has the turn it
+  // keeps answering, so the turn stays "streaming" and the poll follows it.
+  const lost = (error: string) => {
+    if (turnId && !controller.signal.aborted) { pollFailed = true; return }
+    update(t => (t.state === 'streaming' ? { ...t, state: 'error', error: controller.signal.aborted ? 'stopped' : error } : t))
+  }
+
   try {
     await api.assistant.chat(base.id, question, onEvent, controller.signal, state.choice)
-    update(t => (t.state === 'streaming' ? { ...t, state: 'error', error: 'The answer stream ended early; reopen the chat to see if it finished.' } : t))
+    lost('The answer stream ended early; reopen the chat to see if it finished.')
   } catch (err) {
     const msg = err instanceof Error ? err.message : ''
     if (msg === 'ASSET_SESSION_EXPIRED' || msg === 'STEP_UP_FORBIDDEN') failure(err)
-    else update(t => (t.state === 'streaming' ? { ...t, state: 'error', error: controller.signal.aborted ? 'stopped' : msg } : t))
+    else lost(msg)
   } finally {
     if (abort === controller) abort = null
     set({ live: null })
@@ -228,6 +244,7 @@ export async function remove(id: string) {
 export function reset() {
   abort?.abort()
   abort = null
+  pollFailed = false
   set({ ...EMPTY })
 }
 
