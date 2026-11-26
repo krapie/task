@@ -149,15 +149,20 @@ export const healthSummary: HealthSummary = {
 }
 
 // Mock checkup: invented values, shaped like hk_task_reports.
+const LABEL_KO: Record<string, string> = {
+  height: '신장', weight: '체중', waist: '허리둘레', body_fat_pct: '체지방률', bmi: '체질량지수', sbp: '수축기 혈압', dbp: '이완기 혈압', heart_rate: '심박수',
+  inbody_score: '인바디 점수', skeletal_muscle_mass: '골격근량', body_fat_mass: '체지방량', visceral_fat_area: '내장지방단면적', smi: 'SMI', bmr: '기초대사량', total_body_water: '체수분',
+  wbc: '백혈구', neutrophil_seg: '호중구', lymphocyte: '림프구', ldl: 'LDL 콜레스테롤', fasting_glucose: '혈당(식전)', hba1c: '당화혈색소', ferritin: '페리틴', endoscopy: '위내시경', vitamin_d3: '비타민 D3',
+}
 const metric = (section: string, key: string, label: string, value: number | null, unit: string, refLow: number | null, refHigh: number | null, text: string | null = null, refText: string | null = null): HealthReport['metrics'][number] => ({
-  section, key, label, value, text, unit: unit || null, refLow, refHigh, refText,
+  section, key, label, labelKo: LABEL_KO[key] ?? null, value, text, unit: unit || null, refLow, refHigh, refText,
   flag: value != null && refHigh != null && value > refHigh ? 'H' : value != null && refLow != null && value < refLow ? 'L' : null,
 })
 export const healthReports: HealthReport[] = [{
   examDate: '2025-06-10', institution: 'Example Clinic', judgement: 'Normal B (borderline)',
   findings: [
-    { level: 'follow_up', title: 'Mildly low iron stores', titleKo: null, detail: 'Ferritin is below the reference range. Recheck in six months.' },
-    { level: 'advice', title: 'Borderline LDL cholesterol', titleKo: null, detail: 'Diet and exercise; recheck at the next yearly checkup.' },
+    { level: 'follow_up', title: 'Mildly low iron stores', titleKo: '저장철 약간 부족', detail: 'Ferritin is below the reference range. Recheck in six months.' },
+    { level: 'advice', title: 'Borderline LDL cholesterol', titleKo: '경계 수준의 LDL 콜레스테롤', detail: 'Diet and exercise; recheck at the next yearly checkup.' },
   ],
   metrics: [
     metric('body', 'height', 'Height', 172.0, 'cm', null, null),
@@ -187,8 +192,8 @@ export const healthReports: HealthReport[] = [{
 }, {
   examDate: '2024-06-12', institution: 'Example Clinic', judgement: 'Normal B (borderline)',
   findings: [
-    { level: 'follow_up', title: 'Vitamin D insufficiency', titleKo: null, detail: 'Recheck at the next checkup.' },
-    { level: 'advice', title: 'Borderline LDL cholesterol', titleKo: null, detail: 'Diet and exercise.' },
+    { level: 'follow_up', title: 'Vitamin D insufficiency', titleKo: '비타민 D 불충분', detail: 'Recheck at the next checkup.' },
+    { level: 'advice', title: 'Borderline LDL cholesterol', titleKo: '경계 수준의 LDL 콜레스테롤', detail: 'Diet and exercise.' },
   ],
   metrics: [
     metric('body', 'height', 'Height', 171.8, 'cm', null, null),

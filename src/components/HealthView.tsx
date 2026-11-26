@@ -1,31 +1,23 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useContext } from 'react'
 import { api } from '../lib/api'
 import { useStepUp } from '../lib/useStepUp'
 import StepUpBar from './StepUpBar'
 import { NightBars } from './Charts'
 import HealthCheckup from './HealthCheckup'
 import { Empty, Meter } from './Ui'
+import { TranslateButton } from './TranslateButton'
 import { clockKst } from '../lib/format'
+import { useTranslation } from '../lib/translate'
+import { HealthTextContext, aiTexts, healthText } from '../lib/healthText'
 import type { HealthReport, HealthSummary } from '../types'
 
 const MASK = '••••'
-
-function hoursText(h: number | null | undefined): string {
-  if (h == null) return '—'
-  const total = Math.round(h * 60)
-  return `${Math.floor(total / 60)}h ${total % 60}m`
-}
 
 // 5.94 min/km -> 5'56"
 function paceText(p: number | null): string {
   if (p == null) return '—'
   const sec = Math.round(p * 60)
   return `${Math.floor(sec / 60)}'${String(sec % 60).padStart(2, '0')}"`
-}
-
-function kst(iso: string | null | undefined, opts: Intl.DateTimeFormatOptions): string {
-  if (!iso) return '—'
-  return new Date(iso).toLocaleString('en-US', { timeZone: 'Asia/Seoul', ...opts })
 }
 
 function num(n: number | null | undefined, suffix = ''): string {
@@ -45,6 +37,7 @@ const STAGES = [
 ] as const
 
 function SleepStages({ night }: { night: NonNullable<HealthSummary['lastNight']> }) {
+  const { t, hours } = useContext(HealthTextContext)
   const total = STAGES.reduce((sum, st) => sum + (night[st.key] ?? 0), 0)
   if (!total) return null
   return (
@@ -54,7 +47,7 @@ function SleepStages({ night }: { night: NonNullable<HealthSummary['lastNight']>
       </div>
       <ul className="sleep-legend">
         {STAGES.map(st => (
-          <li key={st.key}><i style={{ background: st.shade }} />{st.label} {hoursText(night[st.key])}</li>
+          <li key={st.key}><i style={{ background: st.shade }} />{t(st.label)} {hours(night[st.key])}</li>
         ))}
       </ul>
     </>
@@ -73,6 +66,7 @@ export default function HealthView({ isAuth }: HealthViewProps) {
   const [masked, setMasked] = useState(false)
   const [summary, setSummary] = useState<HealthSummary | null>(null)
   const [reports, setReports] = useState<HealthReport[]>([])
+  const [mode, setMode] = useState<'latest' | 'trend'>('latest')
 
   const clearData = useCallback(() => {
     setMasked(false)
@@ -107,6 +101,12 @@ export default function HealthView({ isAuth }: HealthViewProps) {
     if (unlocked) load()
   }, [unlocked, load])
 
+  // One translate button for the whole tab. Hidden values are never sent for translation.
+  const tx = useTranslation(masked ? [] : aiTexts(reports, mode === 'trend' && reports.length > 1))
+  const text = healthText(tx.on, tx.t)
+  const { t, hours } = text
+  const kst = (iso: string | null | undefined, options: Intl.DateTimeFormatOptions) => (iso ? text.date(iso, options) : '—')
+
   const hide = masked || !summary
   const show = (text: string) => (hide ? MASK : text)
   const day = summary?.day
@@ -118,15 +118,18 @@ export default function HealthView({ isAuth }: HealthViewProps) {
   if (!unlocked) {
     return (
       <div className="assets-view">
-        {error && <p className="assets-error">{error}</p>}
-        <Empty icon="lock" title="Health is locked" hint="Verify with your passkey to see your data. Everything stays hidden until then." action={{ label: 'Show with passkey', onClick: unlock, disabled: busy }} />
+        {error && <p className="assets-error">{t(error)}</p>}
+        <Empty icon="lock" title={t('Health is locked')} hint={t('Verify with your passkey to see your data. Everything stays hidden until then.')} action={{ label: t('Show with passkey'), onClick: unlock, disabled: busy }} />
       </div>
     )
   }
 
   return (
+    <HealthTextContext.Provider value={text}>
     <div className="assets-view">
       <StepUpBar
+        extra={<TranslateButton on={tx.on} busy={tx.busy} error={tx.error} onToggle={tx.toggle} />}
+        labels={text.ko ? { verified: left => `인증됨 · ${left} 남음`, show: '표시', hide: '숨기기', lock: '잠금' } : undefined}
         unlocked={unlocked}
         busy={busy}
         remaining={remaining}
@@ -136,11 +139,11 @@ export default function HealthView({ isAuth }: HealthViewProps) {
         onLock={lock}
       />
 
-      {error && <p className="assets-error">{error}</p>}
+      {error && <p className="assets-error">{t(error)}</p>}
 
       {!hide && summary?.lastNight && (
         <div className="assets-section">
-          <div className="section-label">Last night · {hoursText(summary.lastNight.asleepH)}</div>
+          <div className="section-label">{t('Last night')} · {hours(summary.lastNight.asleepH)}</div>
           {bed && wake && <p className="sleep-times">{bed} → {wake}</p>}
           <SleepStages night={summary.lastNight} />
         </div>
@@ -148,32 +151,32 @@ export default function HealthView({ isAuth }: HealthViewProps) {
 
       {!hide && nights.length > 0 && (
         <div className="assets-section">
-          <div className="section-label">Last 14 nights{week?.sleepAvgH != null ? ` · 7-day avg ${hoursText(week.sleepAvgH)}` : ''}</div>
-          <NightBars nights={nights} avg={week?.sleepAvgH} axis label="Hours asleep per night" />
+          <div className="section-label">{t('Last 14 nights')}{week?.sleepAvgH != null ? ` · ${t('7-day avg')} ${hours(week.sleepAvgH)}` : ''}</div>
+          <NightBars nights={nights} avg={week?.sleepAvgH} axis label={t('Hours asleep per night')} formatDate={d => text.date(`${d}T12:00:00+09:00`, { month: 'short', day: 'numeric' })} formatHours={hours} />
         </div>
       )}
 
       <div className="assets-section">
-        <div className="section-label">7-day average</div>
+        <div className="section-label">{t('7-day average')}</div>
         <div className="assets-stat-grid">
           <div className="assets-stat assets-stat-primary">
-            <span className="assets-stat-label">Sleep</span>
-            <span className="assets-stat-value">{show(hoursText(week?.sleepAvgH))}</span>
+            <span className="assets-stat-label">{t('Sleep')}</span>
+            <span className="assets-stat-value">{show(hours(week?.sleepAvgH))}</span>
           </div>
           <div className="assets-stat">
-            <span className="assets-stat-label">Resting HR</span>
+            <span className="assets-stat-label">{t('Resting HR')}</span>
             <span className="assets-stat-value">{show(num(week?.restingHr, ' bpm'))}</span>
           </div>
           <div className="assets-stat">
-            <span className="assets-stat-label">HRV</span>
+            <span className="assets-stat-label">{t('HRV')}</span>
             <span className="assets-stat-value">{show(num(week?.hrvMs, ' ms'))}</span>
           </div>
           <div className="assets-stat">
-            <span className="assets-stat-label">VO2max</span>
+            <span className="assets-stat-label">{t('VO2max')}</span>
             <span className="assets-stat-value">{show(num(summary?.vo2max?.value))}</span>
           </div>
           <div className="assets-stat">
-            <span className="assets-stat-label">Steps</span>
+            <span className="assets-stat-label">{t('Steps')}</span>
             <span className="assets-stat-value">{show(num(week?.stepsAvg))}</span>
           </div>
         </div>
@@ -181,33 +184,33 @@ export default function HealthView({ isAuth }: HealthViewProps) {
 
       <div className="assets-section">
         <div className="section-label">
-          Activity · {show(kst(summary?.asOf, { month: 'long', day: 'numeric', weekday: 'short' }))}
+          {t('Activity')} · {show(kst(summary?.asOf, { month: 'long', day: 'numeric', weekday: 'short' }))}
         </div>
         <div className="assets-stat-grid">
           <div className="assets-stat">
-            <span className="assets-stat-label">Active energy</span>
+            <span className="assets-stat-label">{t('Active energy')}</span>
             <span className="assets-stat-value">{show(ofGoal(day?.activeKcal, day?.activeGoal, ' kcal'))}</span>
-            {!hide && <Meter value={day?.activeKcal} max={day?.activeGoal} label="Active energy" />}
+            {!hide && <Meter value={day?.activeKcal} max={day?.activeGoal} label={t('Active energy')} />}
           </div>
           <div className="assets-stat">
-            <span className="assets-stat-label">Exercise</span>
-            <span className="assets-stat-value">{show(ofGoal(day?.exerciseMin, day?.exerciseGoal, ' min'))}</span>
-            {!hide && <Meter value={day?.exerciseMin} max={day?.exerciseGoal} label="Exercise" />}
+            <span className="assets-stat-label">{t('Exercise')}</span>
+            <span className="assets-stat-value">{show(ofGoal(day?.exerciseMin, day?.exerciseGoal, t(' min')))}</span>
+            {!hide && <Meter value={day?.exerciseMin} max={day?.exerciseGoal} label={t('Exercise')} />}
           </div>
           <div className="assets-stat">
-            <span className="assets-stat-label">Stand</span>
-            <span className="assets-stat-value">{show(ofGoal(day?.standHours, day?.standGoal, ' h'))}</span>
-            {!hide && <Meter value={day?.standHours} max={day?.standGoal} label="Stand" />}
+            <span className="assets-stat-label">{t('Stand')}</span>
+            <span className="assets-stat-value">{show(ofGoal(day?.standHours, day?.standGoal, t(' h')))}</span>
+            {!hide && <Meter value={day?.standHours} max={day?.standGoal} label={t('Stand')} />}
           </div>
           <div className="assets-stat">
-            <span className="assets-stat-label">Steps</span>
+            <span className="assets-stat-label">{t('Steps')}</span>
             <span className="assets-stat-value">{show(num(day?.steps))}</span>
           </div>
         </div>
       </div>
 
       <div className="assets-section">
-        <div className="section-label">Recent runs</div>
+        <div className="section-label">{t('Recent runs')}</div>
         <ul className="assets-category-list">
           {summary && !masked
             ? summary.runs.map(r => (
@@ -219,28 +222,29 @@ export default function HealthView({ isAuth }: HealthViewProps) {
             : [0, 1, 2].map(i => (
                 <li key={i}><span>{MASK}</span><span>{MASK}</span></li>
               ))}
-          {summary && !masked && summary.runs.length === 0 && <li><span>No runs recorded</span><span /></li>}
+          {summary && !masked && summary.runs.length === 0 && <li><span>{t('No runs recorded')}</span><span /></li>}
         </ul>
       </div>
 
-      {reports.length > 0 && <HealthCheckup reports={reports} hide={masked} />}
+      {reports.length > 0 && <HealthCheckup reports={reports} hide={masked} mode={mode} onMode={setMode} />}
 
       {unlocked && summary && (
         <div className="assets-section">
-          <div className="section-label">Data</div>
+          <div className="section-label">{t('Data')}</div>
           <p className="assets-sync-info">
-            Exported {kst(summary.exportedAt, { dateStyle: 'medium', timeStyle: 'short' })}
-            {' · '}Imported {kst(summary.importedAt, { dateStyle: 'medium', timeStyle: 'short' })}
+            {t('Exported')} {kst(summary.exportedAt, { dateStyle: 'medium', timeStyle: 'short' })}
+            {' · '}{t('Imported')} {kst(summary.importedAt, { dateStyle: 'medium', timeStyle: 'short' })}
           </p>
           <p className="assets-locked-sub">
-            Upload export.zip from the iPhone Health app to the health folder in Drive; it is picked up at 15 past each hour.
+            {t('Upload export.zip from the iPhone Health app to the health folder in Drive; it is picked up at 15 past each hour.')}
           </p>
         </div>
       )}
 
       <a className="assets-grafana-link" href="https://dashboard.kevinprk.com/d/health" target="_blank" rel="noreferrer">
-        View details in Grafana →
+        {t('View details in Grafana →')}
       </a>
     </div>
+    </HealthTextContext.Provider>
   )
 }

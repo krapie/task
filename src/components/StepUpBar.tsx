@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { formatRemaining } from '../lib/useStepUp'
 
 function LockIcon() {
@@ -31,11 +32,15 @@ interface StepUpBarProps {
   onToggleMask: () => void
   onUnlock: () => void
   onLock: () => void
+  extra?: ReactNode // a tab's own control, before Hide
+  labels?: { verified: (remaining: string) => string; show: string; hide: string; lock: string }
 }
+
+const LABELS: NonNullable<StepUpBarProps['labels']> = { verified: remaining => `Verified · ${remaining} left`, show: 'Show', hide: 'Hide', lock: 'Lock' }
 
 // Top bar of the Assets and Health tabs: a passkey button while the data is
 // hidden, the step-up countdown with Hide/Lock once it is shown.
-export default function StepUpBar({ unlocked, busy, remaining, masked, onToggleMask, onUnlock, onLock }: StepUpBarProps) {
+export default function StepUpBar({ unlocked, busy, remaining, masked, onToggleMask, onUnlock, onLock, extra, labels = LABELS }: StepUpBarProps) {
   if (!unlocked) {
     return (
       <div className="assets-topbar">
@@ -48,12 +53,13 @@ export default function StepUpBar({ unlocked, busy, remaining, masked, onToggleM
   }
   return (
     <div className="assets-topbar">
-      <span className="assets-status-chip">Verified · {formatRemaining(remaining)} left</span>
+      <span className="assets-status-chip">{labels.verified(formatRemaining(remaining))}</span>
       <div className="assets-topbar-actions">
+        {extra}
         <button className="btn-ghost btn-sm" onClick={onToggleMask}>
-          {masked ? <EyeIcon /> : <EyeSlashIcon />} {masked ? 'Show' : 'Hide'}
+          {masked ? <EyeIcon /> : <EyeSlashIcon />} {masked ? labels.show : labels.hide}
         </button>
-        <button className="btn-ghost btn-sm" onClick={onLock}>Lock</button>
+        <button className="btn-ghost btn-sm" onClick={onLock}>{labels.lock}</button>
       </div>
     </div>
   )

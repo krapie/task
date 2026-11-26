@@ -240,6 +240,7 @@ export interface HealthSummary {
 // Results only: no name, address or ids ever reach this app.
 export interface HealthReportMetric {
   section: string; key: string; label: string
+  labelKo?: string | null // the test's name as the Korean report writes it
   value: number | null; text: string | null; unit: string | null
   refLow: number | null; refHigh: number | null; refText: string | null
   flag: 'H' | 'L' | null

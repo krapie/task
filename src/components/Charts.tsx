@@ -117,7 +117,7 @@ export function SignedBars({ values, label, onActive, className = '' }: { values
 
 // Hours slept per night over the last `days` nights, one bar per calendar day ending on the newest night, so a
 // night without a record shows as a gap. Bars start at zero; the dashed line is the average. The newest bar is ink.
-export function NightBars({ nights, avg, days = 14, axis, label }: { nights: { night: string; asleepH: number | null }[]; avg?: number | null; days?: number; axis?: boolean; label?: string }) {
+export function NightBars({ nights, avg, days = 14, axis, label, formatDate = shortDate, formatHours = hoursText }: { nights: { night: string; asleepH: number | null }[]; avg?: number | null; days?: number; axis?: boolean; label?: string; formatDate?: (day: string) => string; formatHours?: (h: number | null) => string }) {
   if (!nights.length) return null
   const end = nights[nights.length - 1].night.slice(0, 10)
   const byDate = new Map(nights.map(n => [n.night.slice(0, 10), n.asleepH]))
@@ -132,13 +132,13 @@ export function NightBars({ nights, avg, days = 14, axis, label }: { nights: { n
     <div className="nightbars">
       <div className="nightbars-bars" role="img" aria-label={label}>
         {slots.map((s, i) => (
-          <span key={s.key} className="nightbars-col" title={`${shortDate(s.key)}: ${hoursText(s.v)}`}>
+          <span key={s.key} className="nightbars-col" title={`${formatDate(s.key)}: ${formatHours(s.v)}`}>
             <span className={`nightbars-bar${i === slots.length - 1 ? ' nightbars-last' : ''}${s.v == null ? ' nightbars-gap' : ''}`} style={s.v == null ? undefined : { height: `${(s.v / top) * 100}%` }} />
           </span>
         ))}
         {avg != null && <i className="nightbars-avg" style={{ bottom: `${(avg / top) * 100}%` }} aria-hidden="true" />}
       </div>
-      {axis && <div className="nightbars-axis"><span>{shortDate(slots[0].key)}</span><span>{shortDate(slots[slots.length - 1].key)}</span></div>}
+      {axis && <div className="nightbars-axis"><span>{formatDate(slots[0].key)}</span><span>{formatDate(slots[slots.length - 1].key)}</span></div>}
     </div>
   )
 }

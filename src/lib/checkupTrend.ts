@@ -8,6 +8,7 @@ export interface TrendRow {
   key: string
   section: string
   label: string
+  labelKo: string | null
   unit: string | null
   mixedUnits: boolean // the reports use different units: each cell names its own, and no line is drawn
   cells: (HealthReportMetric | null)[] // oldest report first
@@ -30,7 +31,7 @@ export function trendRows(reports: HealthReport[]): TrendRow[] {
     for (const m of reports[i].metrics) {
       let row = rows.get(m.key)
       if (!row) {
-        row = { key: m.key, section: m.section, label: m.label, unit: null, mixedUnits: false, cells: reports.map(() => null) }
+        row = { key: m.key, section: m.section, label: m.label, labelKo: m.labelKo ?? null, unit: null, mixedUnits: false, cells: reports.map(() => null) }
         rows.set(m.key, row)
       }
       row.cells[i] = m

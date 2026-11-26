@@ -1,4 +1,7 @@
 // What the latest-report view (HealthCheckup) and the year-by-year view (HealthCheckupTrend) share.
+import { useContext } from 'react'
+import { HealthTextContext } from '../lib/healthText'
+
 export const MASK = '••••'
 
 // Test groups, in the order they are listed.
@@ -27,6 +30,7 @@ export function num(n: number): string {
 }
 
 export function Flag({ flag }: { flag: 'H' | 'L' | null }) {
+  const { t } = useContext(HealthTextContext)
   if (!flag) return null
-  return <b className="ck-flag" aria-label={flag === 'H' ? 'above range' : 'below range'}>{flag === 'H' ? '↑' : '↓'}</b>
+  return <b className="ck-flag" aria-label={t(flag === 'H' ? 'above range' : 'below range')}>{flag === 'H' ? '↑' : '↓'}</b>
 }
