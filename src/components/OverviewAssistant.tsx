@@ -11,9 +11,17 @@ import { Icon } from './Icons'
 // It follows the same rule as the Assistant tab: a new chat is routed to the right agent by the question (Auto), a
 // running chat keeps its agent, and a badge says which one answers.
 // Same passkey step-up and the same conversation state as the Assistant tab: "Open in Assistant" continues the chat there.
+
+// Module state, not only component state: the Overview unmounts when another tab opens, and a hidden answer must stay hidden.
+let answerHidden = false
+
 export default function OverviewAssistant({ isAuth, onOpenAssistant }: { isAuth: boolean; onOpenAssistant: () => void }) {
   const [input, setInput] = useState('')
-  const [open, setOpen] = useState(true)
+  const [open, setOpenState] = useState(!answerHidden)
+  const setOpen = (next: boolean) => {
+    answerHidden = !next
+    setOpenState(next)
+  }
   const s = useSyncExternalStore(assistantStore.subscribe, assistantStore.get)
   const { unlocked, busy: unlocking, error, unlock } = useStepUp('overview', isAuth, () => setInput(''))
   const { chat, live } = s
@@ -42,9 +50,9 @@ export default function OverviewAssistant({ isAuth, onOpenAssistant }: { isAuth:
             <div className="ov-asst-out">
               <div className="ov-asst-actions">
                 <ProfileBadge profile={chat.profile} />
-                <button type="button" className="btn-ghost btn-sm" onClick={() => setOpen(o => !o)} aria-expanded={open}>{open ? 'Hide answer' : 'Show answer'}</button>
-                <button type="button" className="btn-ghost btn-sm" onClick={onOpenAssistant}>Open in Assistant</button>
-                {!busy && <button type="button" className="btn-ghost btn-sm" onClick={startNew}>New</button>}
+                <button type="button" className="ov-asst-ctl" onClick={() => setOpen(!open)} aria-expanded={open} aria-label={open ? 'Hide answer' : 'Show answer'} title={open ? 'Hide answer' : 'Show answer'}><Icon name={open ? 'collapse' : 'chevronUp'} size={16} /></button>
+                <button type="button" className="ov-asst-ctl" onClick={onOpenAssistant} aria-label="Open in Assistant" title="Open in Assistant"><Icon name="expand" size={16} /></button>
+                {!busy && <button type="button" className="ov-asst-ctl" onClick={startNew} aria-label="New chat" title="New chat"><Icon name="plus" size={16} /></button>}
               </div>
               {open && <ol className="as-thread ov-asst-thread"><TurnView turn={last} onOpenBrowser={onOpenAssistant} /></ol>}
             </div>

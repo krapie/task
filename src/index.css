@@ -4343,7 +4343,11 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, [tabindex]
 .ov-asst-approval:empty { display: none; }
 .ov-asst-approval, .ov-asst-out { background: var(--kp-bg); border-radius: var(--kp-radius-md); }
 .ov-asst-out { display: flex; flex-direction: column; gap: var(--kp-space-1); padding: var(--kp-space-2) var(--kp-space-3); border: 1px solid var(--kp-border-strong); }
-.ov-asst-actions { display: flex; gap: var(--kp-space-2); }
+.ov-asst-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--kp-space-2); }
+.ov-asst-actions .as-badge { margin-right: auto; }
+.ov-asst-ctl { width: 32px; height: 32px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--kp-border-strong); border-radius: var(--kp-radius-sm); background: var(--kp-bg); color: var(--kp-fg); cursor: pointer; }
+.ov-asst-ctl:hover { background: var(--kp-hover-bg); }
+.ov-asst-ctl:active { background: var(--kp-press-bg); }
 .ov-asst-thread { margin: 0; padding: 0; list-style: none; max-height: 50vh; overflow-y: auto; }
 /* The line floats over the page's content: nothing is reserved for it, the content scrolls under it. */
 @media (max-width: 600px) {
