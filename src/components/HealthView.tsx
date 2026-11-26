@@ -223,7 +223,7 @@ export default function HealthView({ isAuth }: HealthViewProps) {
         </ul>
       </div>
 
-      {reports.length > 0 && <HealthCheckup report={reports[0]} hide={masked} />}
+      {reports.length > 0 && <HealthCheckup reports={reports} hide={masked} />}
 
       {unlocked && summary && (
         <div className="assets-section">

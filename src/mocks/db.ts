@@ -184,6 +184,47 @@ export const healthReports: HealthReport[] = [{
     metric('iron', 'ferritin', 'Ferritin', 24, 'ng/mL', 30, 300),
     metric('exams', 'endoscopy', 'Gastroscopy', null, '', null, null, 'No significant findings'),
   ],
+}, {
+  examDate: '2024-06-12', institution: 'Example Clinic', judgement: 'Normal B (borderline)',
+  findings: [
+    { level: 'follow_up', title: 'Vitamin D insufficiency', titleKo: null, detail: 'Recheck at the next checkup.' },
+    { level: 'advice', title: 'Borderline LDL cholesterol', titleKo: null, detail: 'Diet and exercise.' },
+  ],
+  metrics: [
+    metric('body', 'height', 'Height', 171.8, 'cm', null, null),
+    metric('body', 'weight', 'Weight', 65.9, 'kg', null, null),
+    metric('body', 'waist', 'Waist', 76, 'cm', null, 90),
+    metric('body', 'body_fat_pct', 'Body fat', 19.4, '%', 10, 25),
+    metric('body', 'bmi', 'BMI', 22.3, 'kg/m²', 18.5, 24.9),
+    metric('vitals', 'sbp', 'Systolic BP', 116, 'mmHg', 90, 119),
+    metric('vitals', 'dbp', 'Diastolic BP', 72, 'mmHg', 60, 79),
+    metric('vitals', 'heart_rate', 'Heart rate', 104, 'bpm', 60, 100),
+    metric('inbody', 'inbody_score', 'InBody score', 74, '/100', null, null),
+    metric('inbody', 'skeletal_muscle_mass', 'Skeletal muscle mass', 27.4, 'kg', 27, 33),
+    metric('inbody', 'body_fat_mass', 'Body fat mass', 12.8, 'kg', 7.6, 15.2),
+    metric('inbody', 'visceral_fat_area', 'Visceral fat area', 58.5, 'cm²', null, 100),
+    metric('inbody', 'bmr', 'Basal metabolic rate', 1431, 'kcal', 1380, 1600),
+    metric('lipid', 'ldl', 'LDL cholesterol', 112, 'mg/dL', null, 100),
+    metric('endocrine', 'fasting_glucose', 'Fasting glucose', 94, 'mg/dL', 70, 99),
+    metric('endocrine', 'hba1c', 'HbA1c', 5.3, '%', null, 5.6),
+    metric('vitamin', 'vitamin_d3', 'Vitamin D3', 22.1, 'ng/mL', 30, 100),
+    metric('iron', 'ferritin', 'Ferritin', 41, 'ng/mL', 30, 300),
+    metric('exams', 'endoscopy', 'Gastroscopy', null, '', null, null, 'Mild superficial inflammation'),
+  ],
+}, {
+  examDate: '2023-07-03', institution: 'Sample Hospital Health Center', judgement: 'Normal A',
+  findings: [],
+  metrics: [
+    metric('body', 'height', 'Height', 171.6, 'cm', null, null),
+    metric('body', 'weight', 'Weight', 63.1, 'kg', null, null),
+    metric('body', 'bmi', 'BMI', 21.4, 'kg/m²', 18.5, 22.9),
+    metric('vitals', 'sbp', 'Systolic BP', 109, 'mmHg', 90, 119),
+    metric('vitals', 'dbp', 'Diastolic BP', 66, 'mmHg', 60, 79),
+    metric('vitals', 'heart_rate', 'Heart rate', 77, 'bpm', 60, 90),
+    metric('inbody', 'skeletal_muscle_mass', 'Skeletal muscle mass', 27.0, 'kg', null, null),
+    metric('lipid', 'ldl', 'LDL cholesterol', 104, 'mg/dL', null, 129),
+    metric('endocrine', 'fasting_glucose', 'Fasting glucose', 89, 'mg/dL', 70, 99),
+  ],
 }]
 
 const etf = (code: string, name: string, target: number, qty: number, avg: number, price: number, from: number, amp = 0.02): TraderSummary['etfs'][number] => {

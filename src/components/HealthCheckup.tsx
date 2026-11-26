@@ -1,29 +1,10 @@
+import { useState } from 'react'
 import type { HealthReport, HealthReportMetric } from '../types'
 import { TranslateButton } from './TranslateButton'
+import HealthCheckupTrend from './HealthCheckupTrend'
+import { Flag, MASK, SECTIONS, num } from './checkupShared'
 import { useTranslation } from '../lib/translate'
-
-const MASK = '••••'
-
-// Test groups for everything that is not a headline number.
-const SECTIONS: Record<string, string> = {
-  body: 'Body',
-  vitals: 'Vitals',
-  senses: 'Eyes and ears',
-  cbc: 'Blood count',
-  wbc_diff: 'White cell differential',
-  liver: 'Liver',
-  serology: 'Hepatitis and serology',
-  lipid: 'Lipids',
-  endocrine: 'Glucose, pancreas, thyroid, hormones',
-  kidney: 'Kidney and electrolytes',
-  urine: 'Urine',
-  vitamin: 'Vitamin D',
-  tumor: 'Tumor markers',
-  exams: 'Imaging and function tests',
-  inbody: 'Body composition (InBody)',
-  allergy: 'Allergy',
-  risk: 'Risk and lifestyle',
-}
+import { trendReports } from '../lib/checkupTrend'
 
 // The headline numbers shown as cards under the findings. 'bp' is one card made of the two pressures.
 const KEY_GROUPS: { title: string; keys: string[] }[] = [
@@ -31,10 +12,6 @@ const KEY_GROUPS: { title: string; keys: string[] }[] = [
   { title: 'Vitals', keys: ['bp', 'heart_rate'] },
   { title: 'Body composition', keys: ['inbody_score', 'skeletal_muscle_mass', 'body_fat_mass', 'visceral_fat_area', 'smi', 'bmr'] },
 ]
-
-function num(n: number): string {
-  return n.toLocaleString('en-US', { maximumFractionDigits: 3 })
-}
 
 function valueText(m: HealthReportMetric): string {
   if (m.value == null) return m.text ?? '—'
@@ -46,11 +23,6 @@ function rangeText(m: HealthReportMetric): string {
   if (m.refHigh != null) return `≤ ${m.refHigh}`
   if (m.refLow != null) return `≥ ${m.refLow}`
   return m.refText ?? ''
-}
-
-function Flag({ flag }: { flag: 'H' | 'L' | null }) {
-  if (!flag) return null
-  return <b className="ck-flag" aria-label={flag === 'H' ? 'above range' : 'below range'}>{flag === 'H' ? '↑' : '↓'}</b>
 }
 
 function Row({ m, hide }: { m: HealthReportMetric; hide: boolean }) {
@@ -102,17 +74,24 @@ function StatCard({ c, hide }: { c: Card; hide: boolean }) {
 }
 
 interface HealthCheckupProps {
-  report: HealthReport
+  reports: HealthReport[] // newest first, at least one
   hide: boolean
 }
 
-// Latest health-checkup results. Order: the doctor's findings, the headline numbers (body, vitals,
-// body composition) as cards, then the other results outside the reference range and every other
-// test group collapsed. Values, range markers and the names of out-of-range results are all
+// Health-checkup results: the latest report, or the newest reports side by side ("Trend", offered
+// from the second report on). Latest order: the doctor's findings, the headline numbers (body,
+// vitals, body composition) as cards, then the other results outside the reference range and every
+// other test group collapsed. Values, range markers and the names of out-of-range results are all
 // masked together with the rest of the tab.
-export default function HealthCheckup({ report, hide }: HealthCheckupProps) {
+export default function HealthCheckup({ reports, hide }: HealthCheckupProps) {
+  const report = reports[0]
+  const [mode, setMode] = useState<'latest' | 'trend'>('latest')
+  const years = trendReports(reports)
+  const trend = mode === 'trend' && years.length > 1
   // The findings are written in English; the owner can read them in Korean (the metrics are numbers and test names).
-  const tx = useTranslation(hide ? [] : [report.judgement ?? '', ...report.findings.flatMap(f => [f.title, f.detail ?? ''])])
+  const tx = useTranslation(hide ? [] : trend
+    ? years.flatMap(r => r.findings.map(f => f.title))
+    : [report.judgement ?? '', ...report.findings.flatMap(f => [f.title, f.detail ?? ''])])
   const byKey = new Map(report.metrics.map(m => [m.key, m]))
   const shown = new Set<string>()
   const keyGroups = KEY_GROUPS.map(g => {
@@ -135,14 +114,40 @@ export default function HealthCheckup({ report, hide }: HealthCheckupProps) {
     ...known.map(key => ({ key, title: SECTIONS[key], rows: rest.filter(m => m.section === key) })),
     { key: 'other', title: 'Other', rows: rest.filter(m => !known.includes(m.section)) },
   ].filter(g => g.rows.length > 0)
-  const date = new Date(report.examDate).toLocaleDateString('en-US', { timeZone: 'Asia/Seoul', year: 'numeric', month: 'short', day: 'numeric' })
+  const day = (r: HealthReport, options: Intl.DateTimeFormatOptions) => new Date(r.examDate).toLocaleDateString('en-US', { timeZone: 'Asia/Seoul', ...options })
+  const date = trend
+    ? `${day(years[0], { year: 'numeric' })}–${day(report, { year: 'numeric' })}`
+    : day(report, { year: 'numeric', month: 'short', day: 'numeric' })
+  const translatable = trend ? years.some(r => r.findings.length > 0) : !!report.judgement || report.findings.length > 0
+
+  const head = (
+    <div className="section-label ck-head">
+      <span>Checkup · {hide ? MASK : date}</span>
+      <span className="ck-head-actions">
+        {years.length > 1 && (
+          <span className="ck-modes" role="group" aria-label="Checkup view">
+            {(['latest', 'trend'] as const).map(m => (
+              <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)}>{m === 'latest' ? 'Latest' : 'Trend'}</button>
+            ))}
+          </span>
+        )}
+        {!hide && translatable && <TranslateButton on={tx.on} busy={tx.busy} error={tx.error} onToggle={tx.toggle} />}
+      </span>
+    </div>
+  )
+
+  if (trend) {
+    return (
+      <div className="assets-section ck-section">
+        {head}
+        <HealthCheckupTrend reports={years} hide={hide} translate={tx.t} />
+      </div>
+    )
+  }
 
   return (
     <div className="assets-section ck-section">
-      <div className="section-label ck-head">
-        <span>Checkup · {hide ? MASK : date}</span>
-        {!hide && (report.judgement || report.findings.length > 0) && <TranslateButton on={tx.on} busy={tx.busy} error={tx.error} onToggle={tx.toggle} />}
-      </div>
+      {head}
       {!hide && report.judgement && (
         <p className="sleep-times">{tx.t(report.judgement)}{report.institution ? ` · ${report.institution}` : ''}</p>
       )}

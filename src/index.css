@@ -4357,6 +4357,40 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, [tabindex]
 .tx-status { white-space: nowrap; text-transform: none; letter-spacing: 0; font-weight: 400; }
 .as-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--kp-space-2); }
 .ck-head { display: flex; align-items: center; justify-content: space-between; gap: var(--kp-space-2); }
+.ck-head-actions { display: flex; align-items: center; gap: var(--kp-space-2); text-transform: none; letter-spacing: 0; }
+.ck-modes { display: inline-flex; border: 1px solid var(--kp-border); border-radius: var(--kp-radius-sm); overflow: hidden; }
+.ck-modes button { min-height: 30px; padding: 0 12px; font-size: var(--kp-text-2xs); font-weight: 500; color: var(--kp-fg-3); }
+.ck-modes button:hover { background: var(--kp-hover-bg); color: var(--kp-fg); }
+.ck-modes button[aria-pressed="true"] { background: var(--kp-fg); color: var(--kp-bg); }
+/* Checkup trend: one row per result, one column per report */
+.ck-note { margin: 0; font-size: var(--kp-text-2xs); color: var(--kp-fg-3); }
+.ck-theading { padding-top: var(--kp-space-4); font-size: 14px; font-weight: 600; color: var(--kp-fg); }
+.ck-tcols, .ck-tyears { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 var(--kp-space-6); align-items: start; }
+.ck-tcols > *, .ck-tyears > * { min-width: 0; }
+.ck-trend { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13px; }
+.ck-trend th, .ck-trend td { padding: 7px 0 7px 8px; border-bottom: 1px solid var(--kp-border); vertical-align: top; overflow-wrap: anywhere; }
+.ck-trend tr > :first-child { width: 36%; padding-left: 0; text-align: left; }
+.ck-trend thead th { font-family: var(--kp-font-mono); font-size: var(--kp-text-2xs); font-weight: 400; color: var(--kp-fg-3); text-align: right; }
+.ck-trend tbody th { font-weight: 400; color: var(--kp-fg-2); }
+.ck-trend th small { margin-left: 6px; font-size: var(--kp-text-2xs); color: var(--kp-fg-3); white-space: nowrap; }
+.ck-trend td { font-family: var(--kp-font-mono); font-size: var(--kp-text-2xs); line-height: 1.6; text-align: right; color: var(--kp-fg); }
+.ck-trend td.ck-tflag { font-weight: 600; }
+.ck-trend td.ck-ttext { font-family: var(--kp-font-sans); hyphens: auto; overflow-wrap: break-word; }
+.ck-trend .ck-tspark { display: none; }
+.ck-tfindings { list-style: none; margin: var(--kp-space-2) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--kp-space-2); }
+.ck-tfindings li { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; background: var(--kp-bg-subtle); border-radius: var(--kp-radius-sm); }
+.ck-tfindings .ck-level { align-self: flex-start; }
+@media (min-width: 900px) {
+  .ck-tcols { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* the watch groups differ a lot in length: let them pack into two columns */
+  .ck-twatch { columns: 2; column-gap: var(--kp-space-6); }
+  .ck-twatch > * { break-inside: avoid; }
+  .ck-tyears { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (min-width: 1200px) {
+  .ck-trend .ck-tspark { display: table-cell; width: 84px; padding-left: 16px; }
+  .ck-trend td.ck-tspark .spark { height: 20px; color: var(--kp-fg-2); }
+}
 
 /* Touch devices: while the unlocked app is off screen it is covered, so the app-switcher picture shows nothing private */
 html.kp-covered::after {
