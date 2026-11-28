@@ -4354,6 +4354,9 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, [tabindex]
 .ov-asst-icon { color: var(--kp-fg-3); flex-shrink: 0; }
 .ov-asst-bar input { flex: 1; min-width: 0; height: 32px; border: 0; background: transparent; color: var(--kp-fg); font: inherit; font-size: 14px; padding: 0; }
 .ov-asst-bar input:focus-visible { outline: none; }
+/* Chat not in use (no answer open, the line not touched, no draft): the line alone turns see-through, so the panels behind it show. */
+.ov-asst-bar { transition: opacity var(--kp-dur-base) var(--kp-ease); }
+.ov-asst:not(:has(.ov-asst-thread)) .ov-asst-bar:not(:hover, :focus-within, :has(input:not(:placeholder-shown))) { opacity: 0.35; }
 .ov-asst-locked { flex: 1; font-size: 13px; color: var(--kp-fg-3); }
 .ov-asst-note { margin: 0; padding: var(--kp-space-2) var(--kp-space-3); background: var(--kp-bg); border: 1px solid var(--kp-border); border-radius: var(--kp-radius-sm); }
 .ov-asst-approval:empty { display: none; }
