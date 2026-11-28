@@ -266,7 +266,10 @@ export type AssistantProfile = 'assistant' | 'personal'
 // The agent of a new chat: "auto" lets the operator route by the question.
 export type AssistantChoice = 'auto' | AssistantProfile
 // kind "login": the assistant waits for the owner to sign in by hand; "action": a step that spends or submits.
-export interface AssistantApproval { id: string; kind?: 'action' | 'login'; summary: string; url: string | null; site?: { id: string; label: string } | null; created_at: string }
+// `session` / `conversation_id`: the browser tab and the chat that wait (each chat has a tab of its own).
+export interface AssistantApproval { id: string; kind?: 'action' | 'login'; summary: string; url: string | null; site?: { id: string; label: string } | null; created_at: string; session?: string; conversation_id?: string | null }
+// One open tab of the assistant's browser: a chat (conv), a reservation run (job), a coding agent on the host (agent) or `main`.
+export interface BrowserSession { id: string; kind: 'main' | 'check' | 'conv' | 'job' | 'agent'; label?: string; conversation_id?: string; url: string; title: string; busy: boolean; idle_seconds: number; locked: boolean }
 export type SiteLoginStatus = 'unknown' | 'signed_in' | 'needs_login'
 export interface BrowserSite { id: string; label: string; url: string; domains: string[]; login_domains: string[]; quick_link: boolean; enabled: boolean; note: string; login_status: SiteLoginStatus; login_checked_at: string | null; login_note: string; created_by: string }
 // A scheduled reservation the owner approved: the operator runs it at the opening time (Catch Table, nothing paid).
@@ -277,7 +280,8 @@ export interface ReservationInput { shop_name: string; shop_url: string; party: 
 export interface BrowserSiteInput { label: string; url: string; domains?: string[]; login_domains?: string[]; note?: string; quick_link?: boolean; created_by?: 'assistant' }
 // The live view: a JPEG (base64) whenever the page changes, and the page's address and title when they change.
 export type BrowserStreamEvent = { event: 'frame'; data: { mime: string; data: string; w: number; h: number } } | { event: 'state'; data: { url: string; title: string } }
-export interface BrowserState { url: string; title: string; tabs: number; gate_open_seconds: number }
+// `open: false`: the tab of this session is not open (never used, or closed after being idle; `last_url` is where it was).
+export interface BrowserState { url: string; title: string; tabs: number; gate_open_seconds: number; open?: boolean; last_url?: string; locked_seconds?: number }
 export type BrowserInput =
   | { type: 'click'; fx: number; fy: number } // fractions (0..1) of the screenshot, so the window may be any size
   | { type: 'mouse'; action: 'move' | 'down' | 'up'; fx: number; fy: number; button?: 'left' | 'middle'; clicks?: number }
@@ -308,7 +312,7 @@ export interface AssistantTurn {
   done?: { ok: boolean; duration_ms: number; reason?: string } | null
 }
 
-export interface AssistantConversation { id: string; profile?: AssistantProfile; title: string; created_at: string; updated_at: string; turns: AssistantTurn[] }
+export interface AssistantConversation { id: string; profile?: AssistantProfile; title: string; created_at: string; updated_at: string; turns: AssistantTurn[]; browser_session?: string }
 
 export type AssistantEvent =
   | { type: 'conversation'; id: string; turn_id: string }

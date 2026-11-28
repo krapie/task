@@ -13,6 +13,7 @@ import { noteAccess, NOTE_EDIT_AUDIT_WINDOW_MINUTES } from './notes-access.js'
 import { occursOn } from './recurrence.js'
 import { ACTIVE as RESERVATION_ACTIVE, FINISHED as RESERVATION_FINISHED, STATES as RESERVATION_STATES, canMove, jobFromInput, pushFor, kstDate, seriesPlan, seriesPush } from './reservations.js'
 import { AGENT_LOGIN_STATUSES, SEED_SITES, allowedDomains, duplicateOf, siteChanges, siteFromInput, tooManyDomains } from './browser-sites.js'
+import { browserSession } from './browser-session.js'
 
 const PORT = process.env.PORT || 3000
 // Sign-in is on auth.kevinprk.com. The web app sends access tokens from
@@ -1802,9 +1803,18 @@ async function operatorFetch(req, path, init = {}, signal) {
   return fetch(`${OPERATOR_URL}/personal${path}`, {
     ...init,
     signal,
-    headers: { Authorization: `Bearer ${PERSONAL_TOKEN}`, 'X-User': req.user.username, 'X-Profile': assistantProfile(req), 'Content-Type': 'application/json', ...init.headers },
+    headers: { Authorization: `Bearer ${PERSONAL_TOKEN}`, 'X-User': req.user.username, 'X-Profile': assistantProfile(req), 'Content-Type': 'application/json', ...(req.browserSession ? { 'X-Browser-Session': req.browserSession } : {}), ...init.headers },
   })
 }
+
+// The browser routes name a tab with ?session= (browser-session.js).
+function withBrowserSession(req, res, next) {
+  const { session, error } = browserSession(req.query)
+  if (error) return res.status(400).json({ error })
+  req.browserSession = session
+  next()
+}
+const inTab = (req) => (req.browserSession ? `:${req.browserSession}` : '') // for the audit line
 
 // One Assistant tab, two agents per conversation: "assistant" (does things, reads mail, browses) and "personal"
 // (finance, health, notes). A new chat may name one in the body ("assistant" | "personal"); otherwise ("auto") the
@@ -1856,14 +1866,20 @@ app.delete('/api/assistant/conversations/:id', stepUpAuth, (req, res) =>
   assistantJson(req, res, `/conversations/${encodeURIComponent(req.params.id)}`, { method: 'DELETE' }))
 
 // Approvals and the live browser of the assistant profile (docs/apps/browser-agent.md). Same passkey boundary as chats.
-app.get('/api/assistant/approval', stepUpAuth, (req, res) => assistantJson(req, res, '/approval'))
+app.get('/api/assistant/approval', stepUpAuth, withBrowserSession, (req, res) => assistantJson(req, res, '/approval'))
 app.post('/api/assistant/approval', stepUpAuth, async (req, res) => {
   const decision = req.body?.decision === 'approve' ? 'approve' : 'deny'
   await audit(`assistant_approval_${decision}`, req)
   return assistantJson(req, res, '/approval', { method: 'POST', body: JSON.stringify({ id: req.body?.id, decision }) })
 })
-app.get('/api/assistant/browser/state', stepUpAuth, (req, res) => assistantJson(req, res, '/browser/state'))
-app.get('/api/assistant/browser/screenshot', stepUpAuth, async (req, res) => {
+// The open tabs (one per chat, reservation run and coding agent), and closing one.
+app.get('/api/assistant/browser/sessions', stepUpAuth, (req, res) => assistantJson(req, res, '/browser/sessions'))
+app.post('/api/assistant/browser/close', stepUpAuth, withBrowserSession, async (req, res) => {
+  await audit(`assistant_browser_close${inTab(req)}`, req)
+  return assistantJson(req, res, '/browser/close', { method: 'POST', body: '{}' })
+})
+app.get('/api/assistant/browser/state', stepUpAuth, withBrowserSession, (req, res) => assistantJson(req, res, '/browser/state'))
+app.get('/api/assistant/browser/screenshot', stepUpAuth, withBrowserSession, async (req, res) => {
   if (!PERSONAL_TOKEN) return res.status(503).json({ error: 'Assistant not configured' })
   try {
     const r = await operatorFetch(req, '/browser/screenshot')
@@ -1877,7 +1893,7 @@ app.get('/api/assistant/browser/screenshot', stepUpAuth, async (req, res) => {
 let lastBrowserTextAudit = 0
 // The live view of the assistant's browser: a server-sent stream passed through from the operator (which passes it through
 // from the worker). The token is checked when it opens; the stream ends after 10 minutes and the panel reconnects with a fresh one.
-app.get('/api/assistant/browser/stream', stepUpAuth, async (req, res) => {
+app.get('/api/assistant/browser/stream', stepUpAuth, withBrowserSession, async (req, res) => {
   if (!PERSONAL_TOKEN) return res.status(503).json({ error: 'Assistant not configured' })
   const abort = new AbortController()
   res.on('close', () => abort.abort())
@@ -1898,14 +1914,14 @@ app.get('/api/assistant/browser/stream', stepUpAuth, async (req, res) => {
     else res.end()
   }
 })
-app.post('/api/assistant/browser/input', stepUpAuth, async (req, res) => {
+app.post('/api/assistant/browser/input', stepUpAuth, withBrowserSession, async (req, res) => {
   const b = req.body ?? {}
   // One audit line per meaningful action. Mouse moves, button presses, wheel and single keys come many times a second
   // while the owner uses the page like a browser: only navigation, a click (button release), a paste and typed text are kept,
   // and typed text at most once per 30 s so a sign-in does not write a line per character.
   const kind = String(b.type || '').slice(0, 12)
-  if (['open', 'back', 'forward', 'reload', 'paste', 'click'].includes(kind) || (kind === 'mouse' && b.action === 'up')) await audit(`assistant_browser_input_${kind}`, req)
-  else if (kind === 'text' && Date.now() - lastBrowserTextAudit > 30_000) { lastBrowserTextAudit = Date.now(); await audit('assistant_browser_input_text', req) }
+  if (['open', 'back', 'forward', 'reload', 'paste', 'click'].includes(kind) || (kind === 'mouse' && b.action === 'up')) await audit(`assistant_browser_input_${kind}${inTab(req)}`, req)
+  else if (kind === 'text' && Date.now() - lastBrowserTextAudit > 30_000) { lastBrowserTextAudit = Date.now(); await audit(`assistant_browser_input_text${inTab(req)}`, req) }
   return assistantJson(req, res, '/browser/input', { method: 'POST', body: JSON.stringify({ type: b.type, action: b.action, button: b.button, clicks: b.clicks, fx: b.fx, fy: b.fy, text: b.text, key: b.key, dx: b.dx, dy: b.dy, url: b.url }) })
 })
 
@@ -2042,7 +2058,7 @@ app.patch('/api/assistant/browser/sites/:id', stepUpAuth, async (req, res) => {
 })
 
 // "Set up sign-in": the operator watches the page and marks the site signed in once it shows the owner's account (body { stop: true } ends it).
-app.post('/api/assistant/browser/sites/:id/signin-watch', stepUpAuth, async (req, res) => {
+app.post('/api/assistant/browser/sites/:id/signin-watch', stepUpAuth, withBrowserSession, async (req, res) => {
   const stop = !!req.body?.stop
   if (!/^[0-9a-f-]{36}$/.test(req.params.id)) return res.status(400).json({ error: 'bad site id' })
   if (!stop && !(await pool.query('SELECT 1 FROM browser_sites WHERE id = $1 AND enabled', [req.params.id])).rowCount) return res.status(404).json({ error: 'no such site' })

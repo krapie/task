@@ -1,6 +1,6 @@
 import { trackInflight } from './inflight'
 import { keepsOpenAway, lapsed, readMarker, writeMarker } from './stepUpMarker'
-import type { AssistantApproval, AssistantConversation, BrowserSite, BrowserSiteInput, ReservationInput, ReservationJob, BrowserStreamEvent, AssistantChoice, AssistantEvent, AssistantFolder, AssistantProfile, BrowserInput, BrowserState, Note, NoteSummary, AssistantSummary, Template, Addition, Settings, ExportData, DailyData, Slot, CalendarEvent, Recurrence, MailAccount, MailItem, MailThread, MailCategory, MailUnreadCounts, MailSenderRule, MailSyncStatus, NewsItem, TodoItem, GoalPeriod, GoalCategory, GoalItem, AssetSummary, FinanceStatus, FinanceNotifySettings, HealthSummary, HealthReport, PushDevice, TraderSummary } from '../types'
+import type { AssistantApproval, AssistantConversation, BrowserSite, BrowserSiteInput, ReservationInput, ReservationJob, BrowserStreamEvent, AssistantChoice, AssistantEvent, AssistantFolder, AssistantProfile, BrowserInput, BrowserSession, BrowserState, Note, NoteSummary, AssistantSummary, Template, Addition, Settings, ExportData, DailyData, Slot, CalendarEvent, Recurrence, MailAccount, MailItem, MailThread, MailCategory, MailUnreadCounts, MailSenderRule, MailSyncStatus, NewsItem, TodoItem, GoalPeriod, GoalCategory, GoalItem, AssetSummary, FinanceStatus, FinanceNotifySettings, HealthSummary, HealthReport, PushDevice, TraderSummary } from '../types'
 
 // Sign-in is on auth.kevinprk.com. Its session cookie (host-only on auth,
 // same-site with task) is exchanged for a 15-minute access token that lives
@@ -279,6 +279,8 @@ const noteReq = <T,>(method: string, path: string, body?: unknown, stepUpToken?:
 
 // Assistant chat: SSE from the operator's personal profile via task-api. The
 // stream is read with the step-up token, like every other step-up request.
+const tab = (session: string) => `?session=${encodeURIComponent(session)}`
+
 async function assistantChat(conversationId: string | null, question: string, onEvent: (e: AssistantEvent) => void, signal: AbortSignal, profile: AssistantChoice = 'auto'): Promise<void> {
   if (!hasAssetToken()) {
     clearAssetToken()
@@ -294,7 +296,7 @@ async function assistantChat(conversationId: string | null, question: string, on
   if (res.status === 403) { clearAssetToken(); throw new Error('STEP_UP_FORBIDDEN') }
   if (!res.ok || !res.body) {
     const data = await res.json().catch(() => ({})) as { error?: string }
-    throw new Error(res.status === 429 ? 'The assistant is busy. Try again in a minute.' : data.error ?? `HTTP ${res.status}`)
+    throw new Error(res.status === 429 ? 'The assistant is already answering in several chats. Try again when one finishes.' : data.error ?? `HTTP ${res.status}`)
   }
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
   let buf = ''
@@ -529,9 +531,13 @@ export const api = {
     get: (id: string) => assetReq<AssistantConversation>('GET', `/assistant/conversations/${id}`),
     remove: (id: string) => assetReq<void>('DELETE', `/assistant/conversations/${id}`),
     update: (id: string, patch: { title?: string; folder?: AssistantFolder; profile?: AssistantProfile }) => assetReq<void>('PATCH', `/assistant/conversations/${id}`, patch),
-    approval: () => assetReq<{ approval: AssistantApproval | null }>('GET', '/assistant/approval').then(r => r.approval),
+    // Every question that waits for the owner, oldest first (an older operator answers with one).
+    approvals: () => assetReq<{ approval: AssistantApproval | null; approvals?: AssistantApproval[] }>('GET', '/assistant/approval').then(r => r.approvals ?? (r.approval ? [r.approval] : [])),
     decide: (id: string, decision: 'approve' | 'deny') => assetReq<{ ok: boolean }>('POST', '/assistant/approval', { id, decision }),
-    browserState: () => assetReq<BrowserState>('GET', '/assistant/browser/state'),
+    // `session`: the browser tab a call is about (a chat, a reservation run, a coding agent).
+    browserSessions: () => assetReq<{ sessions: BrowserSession[]; locked_seconds: number }>('GET', '/assistant/browser/sessions'),
+    browserClose: (session: string) => assetReq<{ closed: boolean }>('POST', `/assistant/browser/close${tab(session)}`, {}),
+    browserState: (session: string) => assetReq<BrowserState>('GET', `/assistant/browser/state${tab(session)}`),
     // The sites the browser may use. `synced: false` = saved, but the browser worker has not taken the list yet (it pulls it every 2 minutes).
     sites: () => assetReq<{ sites: BrowserSite[] }>('GET', '/assistant/browser/sites').then(r => r.sites),
     reservations: () => assetReq<{ reservations: ReservationJob[] }>('GET', '/assistant/reservations').then(r => r.reservations),
@@ -541,15 +547,15 @@ export const api = {
     updateSite: (id: string, patch: Partial<Pick<BrowserSite, 'label' | 'url' | 'domains' | 'login_domains' | 'note' | 'quick_link' | 'enabled' | 'login_status'>>) => assetReq<{ site: BrowserSite; synced: boolean }>('PATCH', `/assistant/browser/sites/${id}`, patch),
     // "Set up sign-in": the assistant watches the page and marks the site signed in once it shows the owner's account.
     checkSignIn: (id: string) => assetReq<{ site: string; status: 'signed_in' | 'needs_login' | 'unknown'; note: string }>('POST', `/assistant/browser/sites/${id}/signin-check`, {}),
-    watchSignIn: (id: string) => assetReq<{ watching: string }>('POST', `/assistant/browser/sites/${id}/signin-watch`, {}),
+    watchSignIn: (id: string, session: string) => assetReq<{ watching: string }>('POST', `/assistant/browser/sites/${id}/signin-watch${tab(session)}`, {}),
     stopSignInWatch: (id: string) => assetReq<{ ok: boolean }>('POST', `/assistant/browser/sites/${id}/signin-watch`, { stop: true }),
     removeSite: (id: string) => assetReq<{ ok: boolean; synced: boolean }>('DELETE', `/assistant/browser/sites/${id}`),
-    browserInput: (ev: BrowserInput) => assetReq<{ url: string; title: string }>('POST', '/assistant/browser/input', ev),
+    browserInput: (ev: BrowserInput, session: string) => assetReq<{ url: string; title: string }>('POST', `/assistant/browser/input${tab(session)}`, ev),
     // The live view as a stream (server-sent events), read with the step-up token (EventSource cannot send it). Resolves when the
     // stream ends (the server closes it after 10 minutes), rejects when it cannot be opened; the caller reconnects.
-    browserStream: async (signal: AbortSignal, onEvent: (e: BrowserStreamEvent) => void, onActivity?: () => void): Promise<void> => {
+    browserStream: async (session: string, signal: AbortSignal, onEvent: (e: BrowserStreamEvent) => void, onActivity?: () => void): Promise<void> => {
       if (!hasAssetToken()) { clearAssetToken(); throw new Error('ASSET_SESSION_EXPIRED') }
-      const res = await fetch('/api/assistant/browser/stream', { headers: { Authorization: `Bearer ${_assetToken}`, Accept: 'text/event-stream' }, signal })
+      const res = await fetch(`/api/assistant/browser/stream${tab(session)}`, { headers: { Authorization: `Bearer ${_assetToken}`, Accept: 'text/event-stream' }, signal })
       if (res.status === 401) { clearAssetToken(); throw new Error('ASSET_SESSION_EXPIRED') }
       if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`)
       const reader = res.body.getReader()
@@ -575,9 +581,9 @@ export const api = {
       }
     },
     // The live page as an image: fetched with the step-up token (an <img src> cannot send it), shown from an object URL.
-    browserShot: async (): Promise<string> => {
+    browserShot: async (session: string): Promise<string> => {
       if (!hasAssetToken()) { clearAssetToken(); throw new Error('ASSET_SESSION_EXPIRED') }
-      const res = await fetch('/api/assistant/browser/screenshot', { headers: { Authorization: `Bearer ${_assetToken}` } })
+      const res = await fetch(`/api/assistant/browser/screenshot${tab(session)}`, { headers: { Authorization: `Bearer ${_assetToken}` } })
       if (res.status === 401) { clearAssetToken(); throw new Error('ASSET_SESSION_EXPIRED') }
       if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${res.status}`)
       return URL.createObjectURL(await res.blob())

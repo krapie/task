@@ -30,7 +30,21 @@ const uid = () => Math.random().toString(36).slice(2, 10)
 // ── Assistant: a scripted chat (SSE) ──
 // "Assistant" profile: a question with table / book / Coupang opens the browser and waits for an approval;
 // anything else adds a calendar event. "Personal": a short read-only answer.
-let pendingApproval: { id: string; kind?: 'action' | 'login'; summary: string; url: string | null; site?: { id: string; label: string } | null; created_at: string } | null = null
+// Each chat has a browser tab of its own (`conv:<id>`), so several chats can wait at once.
+interface MockApproval { id: string; kind?: 'action' | 'login'; summary: string; url: string | null; site?: { id: string; label: string } | null; created_at: string; session: string; conversation_id: string }
+let approvals: MockApproval[] = []
+const decisions = new Map<string, 'approve' | 'deny'>()
+function ask(convId: string, a: Omit<MockApproval, 'id' | 'created_at' | 'session' | 'conversation_id'>): MockApproval {
+  const made = { ...a, id: `a-${uid()}`, created_at: new Date().toISOString(), session: `conv:${convId}`, conversation_id: convId }
+  approvals = [...approvals.filter((x) => x.conversation_id !== convId), made]
+  return made
+}
+async function decisionOf(a: MockApproval, autoApproveAfter = Infinity): Promise<string> {
+  for (let i = 0; i < 600 && !decisions.has(a.id); i++) { await new Promise((r) => setTimeout(r, 200)); if (i === autoApproveAfter) decisions.set(a.id, 'approve') }
+  approvals = approvals.filter((x) => x.id !== a.id)
+  const d = decisions.get(a.id)
+  return d === 'approve' ? 'approved' : d === 'deny' ? 'denied' : 'timed out'
+}
 
 // The sites of the browser (a fresh install's list). The scripted chat records a sign-in on them like the real assistant does.
 const mockSite = (label: string, url: string, domains: string[], quick_link = true, login_status: 'unknown' | 'signed_in' | 'needs_login' = 'unknown') => ({ id: `s-${uid()}`, label, url, domains, login_domains: [] as string[], quick_link, enabled: true, note: '', login_status, login_checked_at: login_status === 'signed_in' ? new Date().toISOString() : null as string | null, login_note: '', created_by: 'seed' })
@@ -40,11 +54,14 @@ let sites = [
   mockSite('Naver', 'https://www.naver.com/', ['naver.com']),
   mockSite('Kakao', 'https://www.kakao.com/', ['kakao.com'], false),
 ]
-let approvalDecision: 'approve' | 'deny' | null = null
-let browserUrl = 'https://www.catchtable.co.kr/'
+const browserUrl = 'https://www.catchtable.co.kr/'
+// The open tabs of the mock browser. `main` is always there; one tab of a coding agent shows what the switcher lists.
+const tabs = new Map<string, string>([['main', browserUrl], ['agent:3f9a1c2b', 'https://github.com/stablyai/orca']])
+const closedTabs = new Map<string, string>() // the address a closed tab had
+const sessionParam = (request: Request) => new URL(request.url).searchParams.get('session') ?? 'main'
 
 // The mock page the assistant's browser "shows" (a screenshot, or a frame of the live view).
-const mockPageSvg = () => `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800"><rect width="1280" height="800" fill="#f4f4f4"/><rect x="0" y="0" width="1280" height="72" fill="#111"/><text x="32" y="46" font-family="sans-serif" font-size="28" fill="#fff">Mock browser page</text><text x="64" y="160" font-family="sans-serif" font-size="32" fill="#111">${browserUrl}</text><rect x="64" y="220" width="420" height="64" rx="6" fill="#fff" stroke="#111"/><text x="88" y="262" font-family="sans-serif" font-size="24" fill="#111">Reserve a table for 2</text></svg>`
+const mockPageSvg = (url: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800"><rect width="1280" height="800" fill="#f4f4f4"/><rect x="0" y="0" width="1280" height="72" fill="#111"/><text x="32" y="46" font-family="sans-serif" font-size="28" fill="#fff">Mock browser page</text><text x="64" y="160" font-family="sans-serif" font-size="32" fill="#111">${url}</text><rect x="64" y="220" width="420" height="64" rx="6" fill="#fff" stroke="#111"/><text x="88" y="262" font-family="sans-serif" font-size="24" fill="#111">Reserve a table for 2</text></svg>`
 
 // Stored chats of the one Assistant list: each has one of the two agents ("assistant" acts, "personal" reads private data).
 interface MockConv { id: string; profile: 'assistant' | 'personal'; title: string; folder: string | null; created_at: string; updated_at: string; turns: AssistantTurn[] }
@@ -135,11 +152,9 @@ function assistantChat({ request }: { request: Request }) {
           const site = sites.find(s => s.label === 'Catch Table')!
           send({ type: 'text', text: 'Catch Table shows a sign-in page. I will ask you to sign in.' })
           send({ type: 'tool', id: 'l1', name: 'browser_request_login', input: { site: site.label, message: 'approve the sign-in on your phone if it asks' } })
-          pendingApproval = { id: `a-${uid()}`, kind: 'login', summary: `Sign in to ${site.label} in the Browser panel: approve the sign-in on your phone if it asks. Nothing to press: the assistant watches the page and carries on once it shows your account.`, url: site.url, site: { id: site.id, label: site.label }, created_at: new Date().toISOString() }
-          approvalDecision = null
+          tabs.set(`conv:${convId}`, site.url)
           // the watch "sees the account" after a few seconds unless the owner cancels
-          for (let i = 0; i < 300 && !approvalDecision; i++) { await sleep(200); if (i === 17 && !approvalDecision) { approvalDecision = 'approve'; pendingApproval = null } }
-          const result = approvalDecision === 'approve' ? 'approved' : approvalDecision === 'deny' ? 'denied' : 'timed out'
+          const result = await decisionOf(ask(convId, { kind: 'login', summary: `Sign in to ${site.label} in the Browser panel: approve the sign-in on your phone if it asks. Nothing to press: the assistant watches the page and carries on once it shows your account.`, url: site.url, site: { id: site.id, label: site.label } }), 17)
           send({ type: 'tool_result', id: 'l1', error: false, output: JSON.stringify({ result }) })
           if (result === 'approved') {
             send({ type: 'tool', id: 'l2', name: 'site_login_status', input: { site: site.label, status: 'signed_in', note: 'shows the account menu' } })
@@ -164,12 +179,11 @@ function assistantChat({ request }: { request: Request }) {
           send({ type: 'text', text: 'Opening Catch Table to look for a table for two on Friday at 19:00.' })
           send({ type: 'tool', id: 'b1', name: 'browser_open', input: { url: browserUrl } })
           await sleep(400)
+          tabs.set(`conv:${convId}`, browserUrl)
           send({ type: 'tool_result', id: 'b1', error: false, output: JSON.stringify({ url: browserUrl, title: 'Catch Table (mock)' }) })
-          pendingApproval = { id: `a-${uid()}`, summary: 'Reserve 2 people at Restaurant X (Gangnam) on Friday 19:00. No deposit. Tap Approve to confirm the reservation.', url: browserUrl, created_at: new Date().toISOString() }
-          approvalDecision = null
-          send({ type: 'tool', id: 'a1', name: 'request_approval', input: { summary: pendingApproval.summary } })
-          for (let i = 0; i < 300 && !approvalDecision; i++) await sleep(200)
-          const result = approvalDecision === 'approve' ? 'approved' : approvalDecision === 'deny' ? 'denied' : 'timed out'
+          const waiting = ask(convId, { summary: 'Reserve 2 people at Restaurant X (Gangnam) on Friday 19:00. No deposit. Tap Approve to confirm the reservation.', url: browserUrl })
+          send({ type: 'tool', id: 'a1', name: 'request_approval', input: { summary: waiting.summary } })
+          const result = await decisionOf(waiting)
           send({ type: 'tool_result', id: 'a1', error: false, output: JSON.stringify({ result }) })
           send({ type: 'text', text: result === 'approved' ? 'Reserved: 2 people, Restaurant X, Friday 19:00.' : 'Okay, I did not book anything.' })
         } else if (profile === 'assistant') {
@@ -430,11 +444,26 @@ export const handlers: HttpHandler[] = [
     j.result = { detail: 'cancelled by the owner' }
     return ok({ ok: true })
   }),
-  http.get('/api/assistant/approval', async () => ok({ approval: pendingApproval })),
+  http.get('/api/assistant/approval', async () => ok({ approval: approvals[0] ?? null, approvals })),
   http.post('/api/assistant/approval', async ({ request }) => {
     const b = (await request.json()) as { id: string; decision: 'approve' | 'deny' }
-    if (pendingApproval && pendingApproval.id === b.id) { approvalDecision = b.decision; pendingApproval = null }
+    if (approvals.some((a) => a.id === b.id)) { decisions.set(b.id, b.decision); approvals = approvals.filter((a) => a.id !== b.id) }
     return ok({ ok: true })
+  }),
+  http.get('/api/assistant/browser/sessions', async () => ok({
+    locked_seconds: 0,
+    sessions: [...tabs].map(([id, url]) => {
+      const kind = id === 'main' ? 'main' : id.split(':')[0]
+      const conv = convs.find((c) => `conv:${c.id}` === id)
+      return { id, kind, url, title: 'Mock page', busy: false, idle_seconds: 20, locked: false, ...(conv ? { label: conv.title, conversation_id: conv.id } : {}) }
+    }),
+  })),
+  http.post('/api/assistant/browser/close', async ({ request }) => {
+    const id = sessionParam(request)
+    const url = tabs.get(id)
+    if (url) closedTabs.set(id, url)
+    tabs.delete(id)
+    return ok({ closed: !!url })
   }),
   http.get('/api/assistant/browser/sites', async () => ok({ sites })),
   http.post('/api/assistant/browser/sites', async ({ request }) => {
@@ -469,10 +498,18 @@ export const handlers: HttpHandler[] = [
     sites = sites.filter(s => s.id !== params.id)
     return ok({ ok: true, synced: true })
   }),
-  http.get('/api/assistant/browser/state', async () => ok({ url: browserUrl, title: 'Catch Table (mock)', tabs: 1, gate_open_seconds: 0 })),
-  http.get('/api/assistant/browser/screenshot', async () => new HttpResponse(mockPageSvg(), { headers: { 'Content-Type': 'image/svg+xml' } })),
+  http.get('/api/assistant/browser/state', async ({ request }) => {
+    const id = sessionParam(request)
+    const url = tabs.get(id)
+    return ok(url ? { open: true, url, title: 'Catch Table (mock)', tabs: 1, gate_open_seconds: 0, locked_seconds: 0 } : { open: false, url: 'about:blank', title: '', tabs: 0, gate_open_seconds: 0, locked_seconds: 0, last_url: closedTabs.get(id) })
+  }),
+  http.get('/api/assistant/browser/screenshot', async ({ request }) => {
+    const url = tabs.get(sessionParam(request))
+    return url ? new HttpResponse(mockPageSvg(url), { headers: { 'Content-Type': 'image/svg+xml' } }) : HttpResponse.json({ error: 'no tab is open in this session' }, { status: 404 })
+  }),
   // The live view: the same page pushed as events, like the worker's screencast (an SVG stands in for the JPEG).
-  http.get('/api/assistant/browser/stream', async () => {
+  http.get('/api/assistant/browser/stream', async ({ request }) => {
+    const id = sessionParam(request)
     const enc = new TextEncoder()
     let timer: ReturnType<typeof setInterval> | undefined
     const stream = new ReadableStream({
@@ -480,8 +517,9 @@ export const handlers: HttpHandler[] = [
         const send = (event: string, data: object) => c.enqueue(enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`))
         const push = () => {
           try {
-            send('state', { url: browserUrl, title: 'Catch Table (mock)' })
-            send('frame', { mime: 'image/svg+xml', data: btoa(unescape(encodeURIComponent(mockPageSvg()))), w: 1280, h: 800 })
+            const url = tabs.get(id)
+            send('state', url ? { url, title: 'Catch Table (mock)' } : { url: '', title: '' })
+            if (url) send('frame', { mime: 'image/svg+xml', data: btoa(unescape(encodeURIComponent(mockPageSvg(url)))), w: 1280, h: 800 })
           } catch { clearInterval(timer) }
         }
         push()
@@ -493,8 +531,10 @@ export const handlers: HttpHandler[] = [
   }),
   http.post('/api/assistant/browser/input', async ({ request }) => {
     const b = (await request.json()) as { type: string; url?: string }
-    if (b.type === 'open' && b.url) browserUrl = b.url
-    return ok({ url: browserUrl, title: 'Catch Table (mock)' })
+    const id = sessionParam(request)
+    if (b.type === 'open' && b.url) tabs.set(id, b.url)
+    else if (b.type === 'reload' && !tabs.has(id) && closedTabs.has(id)) tabs.set(id, closedTabs.get(id)!)
+    return ok({ url: tabs.get(id) ?? 'about:blank', title: 'Catch Table (mock)' })
   }),
   // The staging translation marks every paragraph so the swap is visible; the real one is Haiku (server/translate.js).
   http.post('/api/translate', async ({ request }) => {

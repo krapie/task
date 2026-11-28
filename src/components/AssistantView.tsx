@@ -4,7 +4,8 @@ import { useStepUp } from '../lib/useStepUp'
 import { confirmDialog } from '../lib/notify'
 import { useEscToStop } from '../lib/useEscToStop'
 import { useStickToBottom } from '../lib/useStickToBottom'
-import { ask, assistantStore, dropQueued, isRemoteStreaming, moveChat, open, queuedFor, refreshList, remove, sendQueued, setChatProfile, setChoice, setError as setStoreError, startNew, stop, type QueuedPrompt } from '../lib/assistantStore'
+import { ask, assistantStore, browserSessionOf, dropQueued, isRemoteStreaming, moveChat, open, queuedFor, refreshList, remove, sendQueued, setChatProfile, setChoice, setError as setStoreError, startNew, stop, type QueuedPrompt } from '../lib/assistantStore'
+import { useApprovals } from '../lib/useApprovals'
 import { ActionCard, ApprovalCard, BrowserPanel, ReservationProposal, SiteProposal, isApprovalTool, isWriteTool, requestSignIn } from './AssistantCards'
 import { IntegrationsView, ReservationLine, ScheduleView } from './AssistantTools'
 import StepUpBar from './StepUpBar'
@@ -369,6 +370,16 @@ export default function AssistantView({ isAuth, initialChatId, onOpenNotes, draf
   const mainRef = useRef<HTMLElement>(null)
   const remoteStreaming = isRemoteStreaming(store)
   useEscToStop(unlocked && (busy || remoteStreaming), stop, mainRef) // Esc in the chat interrupts the agent; the browser panel keeps its own keys
+  // Several chats can answer at once: the list marks the ones that answer and the ones that wait for the owner.
+  const { approvals } = useApprovals(3000, unlocked)
+  const waiting = new Set(approvals.map(a => a.conversation_id))
+  const elsewhere = approvals.filter(a => a.conversation_id && a.conversation_id !== chat.id)
+  const answering = !!list?.some(c => c.streaming)
+  useEffect(() => {
+    if (!unlocked || !answering) return
+    const t = setInterval(() => { if (!document.hidden) void refreshList() }, 5000)
+    return () => clearInterval(t)
+  }, [unlocked, answering])
 
   // The Browser panel opens by itself when the agent starts using the browser in an answer (once per answer: closing it
   // keeps it closed until the next answer). Not on a phone, where the panel covers the whole chat: the button opens it.
@@ -529,7 +540,9 @@ export default function AssistantView({ isAuth, initialChatId, onOpenNotes, draf
                   ...(open ? g.items.map(c => (
                     <li key={`${g.id}-${c.id}`} className={`as-chat${c.id === chat.id ? ' active' : ''}`}>
                       <button className="as-history-item" onClick={() => openChat(c.id)} title={c.title}>
-                        {c.streaming && <span className="as-live-dot" aria-label="answering" />}
+                        {waiting.has(c.id)
+                          ? <span className="as-waiting-mark" title="Waiting for your approval"><Icon name="lock" size={12} /><span className="as-sr">waiting for your approval</span></span>
+                          : c.streaming && <span className="as-live-dot" aria-label="answering" />}
                         <span className="as-history-title">{c.title}</span>
                         <ProfileBadge profile={c.profile} />
                       </button>
@@ -588,6 +601,13 @@ export default function AssistantView({ isAuth, initialChatId, onOpenNotes, draf
                 </label>
               )}
             </div>
+            {elsewhere.map(a => (
+              <button key={a.id} type="button" className="as-waiting-line" onClick={() => { setTool('chat'); void open(a.conversation_id!) }}>
+                <Icon name="lock" size={14} />
+                <span>{list?.find(c => c.id === a.conversation_id)?.title ?? 'Another chat'} is waiting for your approval</span>
+                <span className="as-meta">Open</span>
+              </button>
+            ))}
             {tool !== 'chat' ? (
               <div className="as-scroll as-tool">
                 <div className="as-tool-head">
@@ -641,7 +661,7 @@ export default function AssistantView({ isAuth, initialChatId, onOpenNotes, draf
                 onKeyDown={onBrKey}
                 onDoubleClick={() => resizeBr(BR_DEFAULT)}
               />
-              <BrowserPanel onClose={() => { setBrowserOpen(false); setBrowserForced(false) }} wide={brWide} canToggle={canToggleBr} onToggleWide={toggleBrWide} />
+              <BrowserPanel session={chat.profile === 'assistant' ? browserSessionOf(chat) : 'main'} onClose={() => { setBrowserOpen(false); setBrowserForced(false) }} wide={brWide} canToggle={canToggleBr} onToggleWide={toggleBrWide} />
             </>
           )}
         </div>

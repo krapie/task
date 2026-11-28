@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type CompositionEvent, type FormEvent, type KeyboardEvent, type MouseEvent, type TouchEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type CompositionEvent, type FormEvent, type KeyboardEvent, type MouseEvent, type TouchEvent } from 'react'
 import { api } from '../lib/api'
-import { TASK_DATA_CHANGED } from '../lib/assistantStore'
+import { assistantStore, TASK_DATA_CHANGED } from '../lib/assistantStore'
+import { confirmDialog } from '../lib/notify'
+import { approvalForChat, approvalForTab, useApprovals } from '../lib/useApprovals'
 import { Icon } from './Icons'
-import type { AssistantApproval, AssistantPart, BrowserInput, BrowserSite, BrowserState, BrowserStreamEvent, ReservationInput } from '../types'
+import type { AssistantApproval, AssistantPart, BrowserInput, BrowserSession, BrowserSite, BrowserState, BrowserStreamEvent, ReservationInput } from '../types'
 
 type ToolPart = Extract<AssistantPart, { kind: 'tool' }>
 
@@ -85,27 +87,21 @@ export function ActionCard({ part }: { part: ToolPart }) {
 // A step the assistant will not take alone: it waits here. Approve opens the browser's gate for a few minutes.
 export function ApprovalCard({ part, onOpenBrowser }: { part: ToolPart; onOpenBrowser?: () => void }) {
   const inp = part.input as { summary?: string; site?: string }
-  type Answer = 'approved' | 'denied' | 'timed out' | 'cancelled' | 'superseded' | 'failed' | 'error'
+  type Answer = 'approved' | 'denied' | 'timed out' | 'cancelled' | 'superseded' | 'failed' | 'no page' | 'error'
   const answered: Answer | null = part.result ? ((): Answer => {
     if (part.result.error) return 'error'
     try {
       const r = (JSON.parse(part.result.output) as { result?: string }).result
-      return r === 'approved' || r === 'denied' || r === 'cancelled' || r === 'superseded' || r === 'failed' ? r : 'timed out'
+      return r === 'approved' || r === 'denied' || r === 'cancelled' || r === 'superseded' || r === 'failed' || r === 'no page' ? r : 'timed out'
     } catch { return 'error' }
   })() : null
-  const [pending, setPending] = useState<AssistantApproval | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-
-  // While waiting, ask the operator which approval is open (the card itself only knows the tool input).
-  useEffect(() => {
-    if (answered) return
-    let stop = false
-    const tick = () => api.assistant.approval().then(a => { if (!stop) setPending(a) }, () => {})
-    void tick()
-    const t = setInterval(tick, 1500)
-    return () => { stop = true; clearInterval(t) }
-  }, [answered])
+  // While waiting, ask the operator which approval of THIS chat is open (the card itself only knows the tool input).
+  const chatId = useSyncExternalStore(assistantStore.subscribe, () => assistantStore.get().chat.id)
+  const waiting = approvalForChat(useApprovals(1500, !answered).approvals, chatId)
+  // The buttons answer the question this card shows, never a later one of the same chat (a stopped turn leaves its card).
+  const pending = waiting && (isLoginTool(part.name) ? waiting.kind === 'login' : waiting.kind !== 'login' && waiting.summary === inp?.summary) ? waiting : null
 
   const decide = async (d: 'approve' | 'deny') => {
     if (!pending) return
@@ -132,6 +128,7 @@ export function ApprovalCard({ part, onOpenBrowser }: { part: ToolPart; onOpenBr
         {answered === 'cancelled' && <span className="as-meta">Cancelled, nothing was done</span>}
         {answered === 'superseded' && <span className="as-meta">Replaced by a newer request, nothing was done</span>}
         {answered === 'failed' && <span className="as-meta">The approval could not be applied (the browser did not answer); nothing was done</span>}
+        {answered === 'no page' && <span className="as-meta">No page was open, so nothing was asked</span>}
         {answered === 'error' && <span className="as-meta">Could not ask for approval</span>}
         {!answered && (
           <>
@@ -176,19 +173,67 @@ export function requestSignIn(s: BrowserSite) {
   window.dispatchEvent(new Event(SIGNIN_EVENT))
 }
 
-// The assistant's one browser, live: the real Chrome on the homeserver, used like a browser. Click, drag, double-click, scroll
-// with the wheel (or a finger), type (Korean too: the IME's committed text is sent), use shortcuts and paste, right on the page.
-// The agent and the owner share it. Events are queued and sent one at a time; moves and wheel turns are merged, typed
-// characters are joined, so a fast typist or a fling does not build a backlog.
-export function BrowserPanel({ onClose, wide, canToggle, onToggleWide }: { onClose: () => void; wide: boolean; canToggle: boolean; onToggleWide: () => void }) {
+type PanelProps = { onClose: () => void; wide: boolean; canToggle: boolean; onToggleWide: () => void }
+
+// The browser has one tab per chat, reservation run and coding agent. The panel shows the open chat's tab (`session`),
+// and can look at any other open one.
+export function BrowserPanel({ session, ...props }: PanelProps & { session: string }) {
+  const [picked, setPicked] = useState<string | null>(null)
+  useEffect(() => setPicked(null), [session])
+  const shown = picked ?? session
+  // A sign-in the owner set up lives here, not in the view of one tab: looking at another tab does not end its watch.
+  const [signIn, setSignIn] = useState<SignIn | null>(null)
+  const signInRef = useRef<SignIn | null>(null)
+  signInRef.current = signIn
+  // Closing the panel ends the watch; so does the end of the server's 10 minutes (the bar goes with it).
+  useEffect(() => () => { if (signInRef.current) api.assistant.stopSignInWatch(signInRef.current.site.id).catch(() => {}) }, [])
+  useEffect(() => {
+    if (!signIn || signIn.done) return
+    let stop = false
+    const t = setInterval(() => {
+      api.assistant.sites().then(list => {
+        const s = list.find(x => x.id === signIn.site.id)
+        if (!stop && s?.login_status === 'signed_in' && s.login_checked_at !== signIn.from) setSignIn({ ...signIn, done: true })
+      }, () => {})
+    }, 3000)
+    const end = setTimeout(() => { if (!stop) setSignIn(null) }, 10 * 60_000 + 5000)
+    return () => { stop = true; clearInterval(t); clearTimeout(end) }
+  }, [signIn])
+  useEffect(() => {
+    if (!signIn?.done) return
+    const t = setTimeout(() => setSignIn(null), 2500)
+    return () => clearTimeout(t)
+  }, [signIn])
+  return <BrowserView key={shown} session={shown} own={session} onPick={setPicked} signIn={signIn} setSignIn={setSignIn} {...props} />
+}
+
+// `tab`: where it was started. `from`: the site's last check before it, so a newer one is the sign-in being seen.
+interface SignIn { site: BrowserSite; tab: string; from: string | null; done: boolean }
+
+function tabName(t: BrowserSession): string {
+  if (t.kind === 'job') return `Reservation: ${t.label ?? t.title}`
+  if (t.kind === 'agent') return `Coding agent ${t.id.slice(6, 10)}`
+  if (t.kind === 'main') return 'Tab without a chat'
+  return `Chat: ${t.label ?? (t.title || 'untitled')}`
+}
+const hostName = (url: string) => { try { return new URL(url).hostname } catch { return url } }
+
+// One tab of the assistant's browser, live: the real Chrome on the homeserver, used like a browser. Click, drag, double-click,
+// scroll with the wheel (or a finger), type (Korean too: the IME's committed text is sent), use shortcuts and paste, right on
+// the page. The agent and the owner share it. Events are queued and sent one at a time; moves and wheel turns are merged,
+// typed characters are joined, so a fast typist or a fling does not build a backlog.
+function BrowserView({ session, own, onPick, onClose, wide, canToggle, onToggleWide, signIn, setSignIn }: PanelProps & { session: string; own: string; onPick: (s: string | null) => void; signIn: SignIn | null; setSignIn: (s: SignIn | null) => void }) {
   const [src, setSrc] = useState<string | null>(null)
   const [info, setInfo] = useState<BrowserState | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [addr, setAddr] = useState('')
   const [editingAddr, setEditingAddr] = useState(false)
-  const [pending, setPending] = useState<AssistantApproval | null>(null)
+  const { approvals, forget } = useApprovals(1500)
+  const pending = approvalForTab(approvals, session)
+  const [tabs, setTabs] = useState<BrowserSession[]>([])
+  const [lockedFor, setLockedFor] = useState(0) // a scheduled reservation holds the browser this many seconds more
+  const closedRef = useRef(false) // this session has no open tab
   const [deciding, setDeciding] = useState(false)
-  const [signIn, setSignIn] = useState<BrowserSite | null>(null)
   const [sites, setSites] = useState<BrowserSite[] | null>(null)
   const last = useRef<string | null>(null)
   const editingAddrRef = useRef(false)
@@ -218,18 +263,34 @@ export function BrowserPanel({ onClose, wide, canToggle, onToggleWide }: { onClo
       // The state is read about once a second.
       const needState = withState || Date.now() - lastState.current > 1000
       if (needState) lastState.current = Date.now()
-      const [url, st] = await Promise.all([api.assistant.browserShot(), needState ? api.assistant.browserState() : Promise.resolve(null)])
+      // The state first: a session without a tab has no picture to ask for.
+      const st = needState ? await api.assistant.browserState(session) : null
+      if (st) {
+        closedRef.current = st.open === false
+        setInfo(st)
+        if (!editingAddrRef.current) setAddr(closedRef.current ? '' : st.url)
+      }
+      if (closedRef.current) { setSrc(null); setError(null); return }
+      const url = await api.assistant.browserShot(session)
       const old = last.current
       last.current = url
       setSrc(url)
       if (old) setTimeout(() => URL.revokeObjectURL(old), 1000)
-      if (st) { setInfo(st); if (!editingAddrRef.current) setAddr(st.url) }
       setError(null)
     } catch (err) {
       setError(err instanceof Error && err.message !== 'ASSET_SESSION_EXPIRED' ? err.message : 'Browser is not reachable')
     } finally {
       inflight.current = false
     }
+  }, [session])
+
+  // The open tabs (for the switcher) and whether a reservation holds the browser. An older operator has no such list.
+  useEffect(() => {
+    let stop = false
+    const tick = () => { if (!document.hidden) api.assistant.browserSessions().then(r => { if (!stop) { setTabs(r.sessions); setLockedFor(r.locked_seconds) } }, () => {}) }
+    tick()
+    const t = setInterval(tick, 4000)
+    return () => { stop = true; clearInterval(t) }
   }, [])
 
   // The sites: loaded now, and again whenever the assistant may have recorded a sign-in (the pending question changes).
@@ -248,14 +309,6 @@ export function BrowserPanel({ onClose, wide, canToggle, onToggleWide }: { onClo
     return () => { clearInterval(t); if (last.current) URL.revokeObjectURL(last.current) }
   }, [refresh])
 
-  // A waiting question (on a phone this panel covers the card in the chat) is looked for every second and a half.
-  useEffect(() => {
-    const tick = () => { if (!document.hidden) api.assistant.approval().then(setPending, () => {}) }
-    tick()
-    const t = setInterval(tick, 1500)
-    return () => clearInterval(t)
-  }, [])
-
   // The live view: frames and page state arrive as a stream; when it cannot (an older worker, a lost connection) the screenshot
   // polling above carries on, and the stream is tried again with a growing pause. It is closed while the tab is hidden.
   useEffect(() => {
@@ -264,6 +317,7 @@ export function BrowserPanel({ onClose, wide, canToggle, onToggleWide }: { onClo
     const onEvent = (ev: BrowserStreamEvent) => {
       if (ev.event === 'frame') {
         liveRef.current = true
+        closedRef.current = false
         frameRef.current = ev.data
         if (!rafRef.current) {
           rafRef.current = requestAnimationFrame(() => {
@@ -274,7 +328,10 @@ export function BrowserPanel({ onClose, wide, canToggle, onToggleWide }: { onClo
           })
         }
       } else {
-        setInfo(prev => ({ tabs: prev?.tabs ?? 1, gate_open_seconds: prev?.gate_open_seconds ?? 0, url: ev.data.url, title: ev.data.title }))
+        const closed = !ev.data.url // the session has no tab (not opened yet, or closed after being idle)
+        closedRef.current = closed
+        if (closed) { liveRef.current = false; frameRef.current = null; setSrc(null) }
+        setInfo(prev => ({ tabs: prev?.tabs ?? 1, gate_open_seconds: prev?.gate_open_seconds ?? 0, last_url: prev?.last_url, open: !closed, url: ev.data.url, title: ev.data.title }))
         if (!editingAddrRef.current) setAddr(ev.data.url)
       }
     }
@@ -293,7 +350,7 @@ export function BrowserPanel({ onClose, wide, canToggle, onToggleWide }: { onClo
         let got = false
         try {
           lastActivity = Date.now()
-          await api.assistant.browserStream(ctl.signal, ev => { got = true; onEvent(ev) }, () => { lastActivity = Date.now() })
+          await api.assistant.browserStream(session, ctl.signal, ev => { got = true; onEvent(ev) }, () => { lastActivity = Date.now() })
         } catch { /* falls back to polling */ }
         liveRef.current = false
         if (stop) return
@@ -302,7 +359,7 @@ export function BrowserPanel({ onClose, wide, canToggle, onToggleWide }: { onClo
       }
     })()
     return () => { stop = true; ctl?.abort(); clearInterval(watchdog); document.removeEventListener('visibilitychange', onVisible); if (rafRef.current) cancelAnimationFrame(rafRef.current) }
-  }, [])
+  }, [session])
 
   // Sends queued events one at a time, merging neighbours of the same kind.
   const pump = useCallback(async () => {
@@ -317,7 +374,7 @@ export function BrowserPanel({ onClose, wide, canToggle, onToggleWide }: { onClo
           else if (ev.type === 'text' && next.type === 'text') { ev = { type: 'text', text: ev.text + (queue.current.shift() as typeof ev).text } }
           else break
         }
-        await api.assistant.browserInput(ev)
+        await api.assistant.browserInput(ev, session)
       }
       setError(null)
     } catch (err) {
@@ -327,7 +384,7 @@ export function BrowserPanel({ onClose, wide, canToggle, onToggleWide }: { onClo
       draining.current = false
     }
     if (!liveRef.current) void refresh(true)
-  }, [refresh])
+  }, [refresh, session])
 
   const enqueue = useCallback((ev: BrowserInput) => {
     activeUntil.current = Date.now() + ACTIVE_FOR_MS
@@ -438,7 +495,15 @@ export function BrowserPanel({ onClose, wide, canToggle, onToggleWide }: { onClo
   const decide = async (d: 'approve' | 'deny') => {
     if (!pending) return
     setDeciding(true)
-    try { await api.assistant.decide(pending.id, d); setPending(null) } catch (err) { setError(err instanceof Error ? err.message : String(err)) } finally { setDeciding(false) }
+    try { await api.assistant.decide(pending.id, d); forget(pending.id) } catch (err) { setError(err instanceof Error ? err.message : String(err)) } finally { setDeciding(false) }
+  }
+  const closed = info?.open === false
+  // Other open tabs; this chat's own is always offered, open or not.
+  const others = tabs.filter(t => t.id !== own && t.kind !== 'check')
+  const waitingIn = (id: string) => (approvals.some(a => a.session === id) ? ' · waiting for you' : '')
+  const closeTab = async () => {
+    if (!(await confirmDialog({ title: 'Close tab', body: 'The page is closed. Sign-ins stay.', confirmLabel: 'Close tab' }))) return
+    try { await api.assistant.browserClose(session); closedRef.current = true; await refresh(true) } catch (err) { setError(err instanceof Error ? err.message : String(err)) }
   }
   const go = (e: FormEvent) => {
     e.preventDefault()
@@ -448,22 +513,17 @@ export function BrowserPanel({ onClose, wide, canToggle, onToggleWide }: { onClo
     enqueue({ type: 'open', url: /^https?:\/\//i.test(v) ? v : `https://${v}` })
   }
   // Integrations → "Set up sign-in": open the site on the page and let the assistant watch it. The owner signs in by hand and presses
-  // nothing; the operator marks the site signed in when the page shows the account, and this bar notices (it reads the list every 3 s).
-  const signInFrom = useRef<string | null>(null)
-  const [signedDone, setSignedDone] = useState(false)
-  const signInRef = useRef<BrowserSite | null>(null)
-  signInRef.current = signIn
+  // nothing; the operator marks the site signed in when the page shows the account, and the panel notices (it reads the list every 3 s).
   // The bar appears once the watch really runs (and the baseline is the list as it is now), so it never promises a watch that failed.
   const startSignIn = async (s: BrowserSite) => {
     setError(null)
     try {
       const list = await api.assistant.sites()
       setSites(list)
-      signInFrom.current = list.find(x => x.id === s.id)?.login_checked_at ?? null
-      await api.assistant.watchSignIn(s.id)
+      const from = list.find(x => x.id === s.id)?.login_checked_at ?? null
+      await api.assistant.watchSignIn(s.id, session)
       enqueue({ type: 'open', url: s.url })
-      setSignedDone(false)
-      setSignIn(s)
+      setSignIn({ site: s, tab: session, from, done: false })
     } catch (err) { setError(err instanceof Error ? err.message : String(err)) }
   }
   const startSignInRef = useRef(startSignIn)
@@ -475,36 +535,26 @@ export function BrowserPanel({ onClose, wide, canToggle, onToggleWide }: { onClo
     return () => window.removeEventListener(SIGNIN_EVENT, take)
   }, [])
   const cancelSignIn = () => {
-    if (signIn) api.assistant.stopSignInWatch(signIn.id).catch(() => {})
+    if (signIn) api.assistant.stopSignInWatch(signIn.site.id).catch(() => {})
     setSignIn(null)
-    setSignedDone(false)
   }
-  // Closing the panel ends the watch; so does the end of the server's 10 minutes (the bar goes with it).
-  useEffect(() => () => { if (signInRef.current) api.assistant.stopSignInWatch(signInRef.current.id).catch(() => {}) }, [])
-  useEffect(() => {
-    if (!signIn) return
-    let stop = false
-    const t = setInterval(() => {
-      api.assistant.sites().then(list => {
-        if (stop) return
-        setSites(list)
-        const s = list.find(x => x.id === signIn.id)
-        if (s?.login_status === 'signed_in' && s.login_checked_at !== signInFrom.current) {
-          clearInterval(t)
-          setSignedDone(true)
-          setTimeout(() => { if (!stop) { setSignIn(null); setSignedDone(false) } }, 2500)
-        }
-      }, () => {})
-    }, 3000)
-    const end = setTimeout(() => { if (!stop) { setSignIn(null); setSignedDone(false) } }, 10 * 60_000 + 5000)
-    return () => { stop = true; clearInterval(t); clearTimeout(end) }
-  }, [signIn])
+  // The list changes when a watched sign-in is seen.
+  useEffect(() => { if (signIn?.done) loadSites() }, [signIn?.done, loadSites])
 
   return (
     <aside className="br-panel" aria-label="Browser">
       <div className="br-head">
         <Icon name="globe" size={14} />
-        <span className="br-title" title={info?.url}>{info ? (info.title || info.url) : 'Browser'}</span>
+        {others.length > 0 || session !== own ? (
+          <select className="as-move-select br-tabs" value={session} onChange={e => onPick(e.target.value === own ? null : e.target.value)} aria-label="Browser tab" title={info?.url}>
+            <option value={own}>{own === 'main' ? 'Browser' : "This chat's tab"}{waitingIn(own)}</option>
+            {others.map(t => <option key={t.id} value={t.id}>{tabName(t)}{waitingIn(t.id)}</option>)}
+            {session !== own && !others.some(t => t.id === session) && <option value={session}>Closed tab</option>}
+          </select>
+        ) : (
+          <span className="br-title" title={info?.url}>{info ? (closed ? 'Browser' : info.title || info.url) : 'Browser'}</span>
+        )}
+        {tabs.some(t => t.id === session && !t.locked) && !lockedFor && <button className="icon-btn" onClick={() => void closeTab()} aria-label="Close this tab" title="Close this tab (sign-ins stay)"><Icon name="trash" size={16} /></button>}
         <button className="icon-btn br-wide-btn" onClick={onToggleWide} disabled={!canToggle} aria-label={wide ? 'Narrower browser' : 'Wider browser'} aria-pressed={wide} title={!canToggle ? 'No room to widen: close the conversation list' : wide ? 'Narrower' : 'Wider (or drag the edge)'}><Icon name={wide ? 'collapse' : 'expand'} size={16} /></button>
         <button className="icon-btn" onClick={onClose} aria-label="Close browser" title="Close browser"><Icon name="close" size={16} /></button>
       </div>
@@ -519,6 +569,7 @@ export function BrowserPanel({ onClose, wide, canToggle, onToggleWide }: { onClo
         </div>
       )}
       {error && <p className="as-error">{error}</p>}
+      {lockedFor > 0 && <p className="as-meta br-locked"><Icon name="lock" size={12} /> A scheduled reservation is running: you can watch, other actions wait until it ends.</p>}
       <div className="br-page">
       <form className="br-addr" onSubmit={go}>
         <button type="button" className="icon-btn" onClick={() => enqueue({ type: 'back' })} aria-label="Back" title="Back"><Icon name="chevronLeft" size={16} /></button>
@@ -531,11 +582,11 @@ export function BrowserPanel({ onClose, wide, canToggle, onToggleWide }: { onClo
           <button key={s.id} className={`btn-ghost btn-sm${s.login_status === 'needs_login' ? ' br-site-warn' : ''}`} onClick={() => enqueue({ type: 'open', url: s.url })} title={'domains' in s ? signInText(s as BrowserSite) : undefined}>{s.label}{s.login_status === 'needs_login' && <span className="br-dot" aria-label="needs sign-in" />}</button>
         ))}
       </div>
-      {signIn && (
+      {signIn && signIn.tab === session && (
         <div className="br-signin">
-          <span className="as-proposal-kind"><Icon name="lock" size={12} /> {signedDone ? `Signed in to ${signIn.label}` : `Signing in to ${signIn.label}`}</span>
-          {!signedDone && <p className="as-meta">Sign in on the page below (a phone confirmation or a robot check too). The assistant watches the page and marks the site signed in by itself; it never sees your password.</p>}
-          {!signedDone && (
+          <span className="as-proposal-kind"><Icon name="lock" size={12} /> {signIn.done ? `Signed in to ${signIn.site.label}` : `Signing in to ${signIn.site.label}`}</span>
+          {!signIn.done && <p className="as-meta">Sign in on the page below (a phone confirmation or a robot check too). The assistant watches the page and marks the site signed in by itself; it never sees your password.</p>}
+          {!signIn.done && (
             <div className="as-proposal-actions">
               <button type="button" className="btn-ghost btn-sm" onClick={cancelSignIn}>Cancel</button>
             </div>
@@ -543,7 +594,12 @@ export function BrowserPanel({ onClose, wide, canToggle, onToggleWide }: { onClo
         </div>
       )}
       <div className="br-screen" ref={screenRef} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onContextMenu={e => e.preventDefault()}>
-        {src
+        {closed ? (
+          <div className="br-closed">
+            <p className="as-meta">No tab is open here. Pick a site above or type an address.</p>
+            {info?.last_url && <button type="button" className="btn-ghost btn-sm" onClick={() => enqueue({ type: 'reload' })}><Icon name="refresh" size={14} /> Reopen {hostName(info.last_url)}</button>}
+          </div>
+        ) : src
           ? <img ref={imgRef} src={src} alt="The assistant's browser page" onMouseDown={onMouseDown} onMouseMove={onMouseMove} draggable={false} />
           : !error && <p className="as-meta">Loading…</p>}
         <textarea
@@ -562,7 +618,7 @@ export function BrowserPanel({ onClose, wide, canToggle, onToggleWide }: { onClo
           rows={1}
         />
       </div>
-      <p className="as-meta br-note">The real Chrome on the homeserver, shared with the assistant. Click, drag, scroll, type and paste right on the page; sign in here yourself, the assistant never sees passwords. Right-click and copying out are not forwarded.</p>
+      <p className="as-meta br-note">The real Chrome on the homeserver, shared with the assistant: each chat has its own tab, sign-ins are shared. Click, drag, scroll, type and paste right on the page; sign in here yourself, the assistant never sees passwords. Right-click and copying out are not forwarded.</p>
       </div>
     </aside>
   )
@@ -667,33 +723,36 @@ export function SiteProposal({ part }: { part: ToolPart }) {
   )
 }
 
-// An approval that is waiting, wherever the turn that asked for it was started (a card in a chat only shows its own).
-// Polls while mounted; renders nothing when none waits. `hide`: the open chat already shows its own card.
+// The approvals that are waiting, wherever the turns that asked for them were started (a card in a chat only shows its
+// own). Polls while mounted; renders nothing when none waits. `hide`: the open chat already shows the card of its own.
 export function PendingApproval({ hide }: { hide?: boolean }) {
-  const [pending, setPending] = useState<AssistantApproval | null>(null)
+  const chatId = useSyncExternalStore(assistantStore.subscribe, () => assistantStore.get().chat.id)
+  const { approvals, forget } = useApprovals(3000)
+  const own = hide ? approvalForChat(approvals, chatId) : null
+  const list = useSyncExternalStore(assistantStore.subscribe, () => assistantStore.get().list)
+  // A question from a chat that is not the open one says which chat asks.
+  const from = (a: AssistantApproval) => (a.conversation_id && a.conversation_id !== chatId ? list?.find(c => c.id === a.conversation_id)?.title ?? 'another chat' : null)
+  return <>{approvals.filter(a => a !== own).map(a => <WaitingApproval key={a.id} approval={a} from={from(a)} onDone={() => forget(a.id)} />)}</>
+}
+
+function WaitingApproval({ approval, from, onDone }: { approval: AssistantApproval; from: string | null; onDone: () => void }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  useEffect(() => {
-    let stop = false
-    const tick = () => api.assistant.approval().then(a => { if (!stop) setPending(a) }, () => {})
-    void tick()
-    const t = setInterval(() => { if (!document.hidden) void tick() }, 3000)
-    return () => { stop = true; clearInterval(t) }
-  }, [])
-  if (!pending || hide) return null
   const decide = async (d: 'approve' | 'deny') => {
     setBusy(true)
     setError(null)
-    try { await api.assistant.decide(pending.id, d); setPending(null) } catch (err) { setError(err instanceof Error ? err.message : String(err)) } finally { setBusy(false) }
+    try { await api.assistant.decide(approval.id, d); onDone() } catch (err) { setError(err instanceof Error ? err.message : String(err)) } finally { setBusy(false) }
   }
+  const words = approvalWords(approval.kind)
   return (
     <div className="as-proposal as-approval">
-      <div className="as-proposal-head"><Icon name="lock" size={14} /><span className="as-proposal-kind">{approvalWords(pending.kind).head}</span></div>
-      <p className="as-proposal-summary">{pending.summary}</p>
+      <div className="as-proposal-head"><Icon name="lock" size={14} /><span className="as-proposal-kind">{words.head}</span></div>
+      {from && <p className="as-meta as-approval-url">From chat: {from}</p>}
+      <p className="as-proposal-summary">{approval.summary}</p>
       {error && <p className="as-error">{error}</p>}
       <div className="as-proposal-actions">
-        {approvalWords(pending.kind).yes && <button type="button" className="btn-primary btn-sm" onClick={() => decide('approve')} disabled={busy}>{approvalWords(pending.kind).yes}</button>}
-        <button type="button" className="btn-ghost btn-sm" onClick={() => decide('deny')} disabled={busy}>{approvalWords(pending.kind).no}</button>
+        {words.yes && <button type="button" className="btn-primary btn-sm" onClick={() => decide('approve')} disabled={busy}>{words.yes}</button>}
+        <button type="button" className="btn-ghost btn-sm" onClick={() => decide('deny')} disabled={busy}>{words.no}</button>
       </div>
     </div>
   )

@@ -3742,6 +3742,10 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, [tabindex]
 @media (hover: none) { .as-history-delete { opacity: 1; } }
 .as-history-empty { padding: var(--kp-space-3); list-style: none; }
 .as-live-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--kp-fg); flex-shrink: 0; animation: kp-pulse 0.8s var(--kp-ease) infinite alternate; }
+.as-waiting-mark { display: inline-flex; flex-shrink: 0; color: var(--kp-fg); }
+.as-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.as-waiting-line { display: flex; align-items: center; gap: var(--kp-space-2); margin: var(--kp-space-2) var(--kp-space-3) 0; padding: var(--kp-space-2) var(--kp-space-3); border: 1px solid var(--kp-border-strong); border-radius: var(--kp-radius-md); background: var(--kp-bg); color: var(--kp-fg); font: inherit; font-size: 13px; text-align: left; cursor: pointer; flex-shrink: 0; }
+.as-waiting-line > span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .as-main { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
 .as-topbar { display: flex; align-items: center; gap: var(--kp-space-2); padding: var(--kp-space-2) var(--kp-space-3); border-bottom: 1px solid var(--kp-border); }
@@ -4261,6 +4265,10 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, [tabindex]
 .br-panel { width: var(--br-w, 400px); min-width: 320px; max-width: calc(100% - 300px - var(--as-sidebar-w, 240px)); flex-shrink: 0; border-left: 1px solid var(--kp-border); display: flex; flex-direction: column; min-height: 0; background: var(--kp-bg); }
 .br-head { display: flex; align-items: center; gap: var(--kp-space-2); padding: var(--kp-space-2) var(--kp-space-3); border-bottom: 1px solid var(--kp-border); }
 .br-title { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.br-tabs { flex: 1; min-width: 0; text-overflow: ellipsis; }
+.br-locked { display: flex; align-items: center; gap: var(--kp-space-1); margin: var(--kp-space-2) var(--kp-space-3) 0; }
+.br-closed { margin: auto; display: flex; flex-direction: column; align-items: center; gap: var(--kp-space-2); text-align: center; padding: var(--kp-space-6) var(--kp-space-3); }
+.br-closed p { margin: 0; }
 .br-sites { display: flex; flex-wrap: wrap; gap: var(--kp-space-2); padding: var(--kp-space-2) var(--kp-space-3); }
 /* The browser panel's width is a variable the owner drags (the edge between the chat and the browser). The conversation
    list stays beside it; on a tight window the list narrows first so the chat keeps a readable width. */
