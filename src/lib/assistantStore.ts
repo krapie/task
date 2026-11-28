@@ -8,12 +8,20 @@ import type { AssistantChoice, AssistantConversation, AssistantEvent, AssistantF
 
 // profile = the agent that answers this chat ("assistant" does things and browses, "personal" reads private data);
 // null while a new chat has not been routed yet. The two agents keep their own tools: a chat has exactly one.
-export type Chat = { id: string | null; title: string; turns: AssistantTurn[]; profile: AssistantProfile | null }
-export const NEW_CHAT: Chat = { id: null, title: 'New chat', turns: [], profile: null }
+// draft tells new chats apart while they have no id yet.
+export type Chat = { id: string | null; draft?: string; title: string; turns: AssistantTurn[]; profile: AssistantProfile | null }
+let drafts = 0
+const newChat = (): Chat => ({ id: null, draft: `draft-${++drafts}`, title: 'New chat', turns: [], profile: null })
+const chatKey = (c: Chat) => c.id ?? c.draft ?? ''
 const chatOf = (c: AssistantConversation, prev: Chat): Chat => ({ id: c.id, title: c.title, turns: c.turns, profile: c.profile ?? prev.profile })
 // Fired when the assistant changed something in the Task app (an event, a todo, a task): screens reload their data.
 export const TASK_DATA_CHANGED = 'kp-task-data-changed'
 const WRITE_TOOLS = /(^|__)(event_add|event_update|todo_add|todo_complete|task_add)$/
+
+// A prompt sent while an answer was still running. It goes out by itself when that answer is over; after a stop, a
+// failed answer or a move to another chat it is held until the owner sends or removes it (the agent can change data).
+// chat = the chat's id, or its draft key until it has one.
+export interface QueuedPrompt { id: string; chat: string; question: string; held: boolean }
 
 export interface AssistantState {
   // The agent a NEW chat gets: "auto" lets the operator route by the first question (the owner can change it later).
@@ -21,27 +29,64 @@ export interface AssistantState {
   chat: Chat
   list: AssistantSummary[] | null
   // The turn this browser is streaming right now (one at a time).
-  live: { conversationId: string | null; turnId: string | null } | null
+  live: { conversationId: string | null; turnId: string | null; draft?: string } | null
   loading: boolean
   error: string | null
+  queue: QueuedPrompt[]
+  // Counts the prompts the owner sent, so the chat views jump to the newest line on each.
+  submitted: number
 }
 
 const POLL_MS = 2000
-const EMPTY: AssistantState = { choice: 'auto', chat: NEW_CHAT, list: null, live: null, loading: false, error: null }
+const EMPTY: AssistantState = { choice: 'auto', chat: newChat(), list: null, live: null, loading: false, error: null, queue: [], submitted: 0 }
 
 let state: AssistantState = EMPTY
 let abort: AbortController | null = null
 let poll: ReturnType<typeof setInterval> | null = null
 let pollFailed = false
+let draining = false
+let queued = 0
+let stoppedTurn: string | undefined
 const listeners = new Set<() => void>()
 
 const writesDone = (turns: AssistantTurn[]) =>
   turns.reduce((n, t) => n + t.parts.filter(p => p.kind === 'tool' && p.result && !p.result.error && WRITE_TOOLS.test(p.name)).length, 0)
 
 function set(patch: Partial<AssistantState>) {
+  const prev = state
   state = { ...state, ...patch }
+  // After a Stop only what was queued before it waits (stop() holds that); a later prompt is a new instruction and goes out.
+  if (justFailed(prev, state) && lastOf(state)?.id !== stoppedTurn) state = { ...state, queue: hold(state.queue, chatKey(state.chat)) }
   listeners.forEach(l => l())
   syncPolling()
+  drainQueue()
+}
+
+const lastOf = (s: AssistantState): AssistantTurn | undefined => s.chat.turns[s.chat.turns.length - 1]
+export const queuedFor = (s: AssistantState) => s.queue.filter(q => q.chat === chatKey(s.chat))
+const hold = (queue: QueuedPrompt[], chat: string) => queue.map(q => (q.chat === chat ? { ...q, held: true } : q))
+
+// The shown answer ended in this change, and not well (an error, a stop, a turn cut short).
+function justFailed(a: AssistantState, b: AssistantState) {
+  const t = lastOf(b)
+  if (!t || (t.state !== 'error' && t.done?.ok !== false)) return false
+  return a.chat.turns.some(p => p.id === t.id && p.state === 'streaming')
+}
+
+// The queued prompt that can go out now: the open chat's first one, once nothing is answering.
+const readyPrompt = (s: AssistantState) =>
+  s.live || s.loading || lastOf(s)?.state === 'streaming' ? undefined : queuedFor(s).find(q => !q.held)
+
+function drainQueue() {
+  if (draining || !readyPrompt(state)) return
+  draining = true
+  queueMicrotask(() => {
+    draining = false
+    const next = readyPrompt(state)
+    if (!next) return
+    state = { ...state, queue: state.queue.filter(q => q.id !== next.id) }
+    void run(next.question)
+  })
 }
 
 // A turn answering somewhere else (a scheduled run, another tab or device): follow it by polling.
@@ -120,12 +165,12 @@ export async function refreshList() {
 export async function open(id: string) {
   if (state.chat.id === id) return
   pollFailed = false
-  set({ chat: { id, title: '', turns: [], profile: state.list?.find(c => c.id === id)?.profile ?? null }, loading: true, error: null })
+  set({ chat: { id, title: '', turns: [], profile: state.list?.find(c => c.id === id)?.profile ?? null }, loading: true, error: null, queue: hold(state.queue, chatKey(state.chat)) })
   try {
     const c = await api.assistant.get(id)
     if (state.chat.id === id) set({ chat: chatOf(c, state.chat) })
   } catch (err) {
-    set({ chat: NEW_CHAT })
+    set({ chat: newChat() })
     failure(err)
   } finally {
     set({ loading: false })
@@ -133,7 +178,12 @@ export async function open(id: string) {
 }
 
 export function startNew() {
-  set({ chat: NEW_CHAT, choice: 'auto', error: null })
+  const chat = newChat()
+  // A new chat whose first question is still on its way gets an id, and its prompts stay with it. Prompts of any other
+  // left new chat would be out of reach: they come along, held.
+  const pending = state.live && state.live.conversationId == null ? state.live.draft : undefined
+  const queue = hold(state.queue, chatKey(state.chat)).map(q => (q.chat.startsWith('draft-') && q.chat !== pending ? { ...q, chat: chat.draft!, held: true } : q))
+  set({ chat, choice: 'auto', error: null, queue })
 }
 
 // The agent of the next new chat (auto = by the question). Not used once a chat exists.
@@ -155,9 +205,36 @@ export async function setChatProfile(profile: AssistantProfile) {
   }
 }
 
-export async function ask(question: string) {
+// Every prompt of the owner comes in here. While something is answering it waits in the queue: none is dropped.
+export function ask(question: string) {
   question = question.trim()
-  if (!question || state.live) return
+  if (!question) return
+  const submitted = state.submitted + 1
+  if (state.live || isRemoteStreaming(state) || queuedFor(state).some(q => !q.held)) {
+    set({ submitted, queue: [...state.queue, { id: `q-${++queued}`, chat: chatKey(state.chat), question, held: false }] })
+    return
+  }
+  state = { ...state, submitted }
+  void run(question)
+}
+
+// "Send" on a held prompt: now, or after the answer that is running.
+export function sendQueued(id: string) {
+  const item = state.queue.find(q => q.id === id)
+  if (!item) return
+  const submitted = state.submitted + 1
+  if (state.live || isRemoteStreaming(state)) {
+    set({ submitted, queue: state.queue.map(q => (q.id === id ? { ...q, held: false } : q)) })
+    return
+  }
+  state = { ...state, submitted, queue: state.queue.filter(q => q.id !== id) }
+  void run(item.question)
+}
+
+export const dropQueued = (id: string) => set({ queue: state.queue.filter(q => q.id !== id) })
+
+async function run(question: string) {
+  if (state.live) return
   const base = state.chat
   const tempId = `pending-${Date.now()}`
   let convId = base.id
@@ -165,7 +242,7 @@ export async function ask(question: string) {
   set({
     chat: { ...base, profile: base.profile ?? (state.choice === 'auto' ? null : state.choice), title: base.turns.length ? base.title : question.slice(0, 80), turns: [...base.turns, { id: tempId, question, parts: [], state: 'streaming' }] },
     error: null,
-    live: { conversationId: convId, turnId: null },
+    live: { conversationId: convId, turnId: null, draft: base.draft },
   })
   const controller = new AbortController()
   abort = controller
@@ -182,7 +259,9 @@ export async function ask(question: string) {
       const c = state.chat
       set({
         live: { conversationId: e.id, turnId: e.turn_id },
-        chat: c.id === base.id ? { ...c, id: e.id, turns: c.turns.map(t => (t.id === tempId ? { ...t, id: e.turn_id } : t)) } : c,
+        // Prompts queued on a new chat follow it to its id.
+        queue: wasNew ? state.queue.map(q => (q.chat === base.draft ? { ...q, chat: e.id } : q)) : state.queue,
+        chat: chatKey(c) === chatKey(base) ? { ...c, id: e.id, draft: undefined, turns: c.turns.map(t => (t.id === tempId ? { ...t, id: e.turn_id } : t)) } : c,
       })
       if (wasNew) void refreshList()
       return
@@ -226,14 +305,16 @@ export async function moveChat(id: string, folder: AssistantFolder) {
 
 export function stop() {
   const turnId = state.live?.turnId ?? (isRemoteStreaming(state) ? state.chat.turns[state.chat.turns.length - 1]?.id : null)
+  stoppedTurn = turnId ?? lastOf(state)?.id
   if (turnId) api.assistant.stop(turnId).catch(() => {})
+  set({ queue: state.queue.map(q => ({ ...q, held: true })) })
   abort?.abort()
 }
 
 export async function remove(id: string) {
   try {
     await api.assistant.remove(id)
-    if (state.chat.id === id) set({ chat: NEW_CHAT })
+    set({ queue: state.queue.filter(q => q.chat !== id), ...(state.chat.id === id ? { chat: newChat() } : {}) })
     await refreshList()
   } catch (err) {
     failure(err)
@@ -245,7 +326,7 @@ export function reset() {
   abort?.abort()
   abort = null
   pollFailed = false
-  set({ ...EMPTY })
+  set({ ...EMPTY, chat: newChat() })
 }
 
 export const setError = (error: string | null) => set({ error })

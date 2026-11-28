@@ -1,9 +1,10 @@
 import { useRef, useState, useSyncExternalStore, type FormEvent } from 'react'
-import { ask, assistantStore, isRemoteStreaming, startNew, stop } from '../lib/assistantStore'
+import { ask, assistantStore, isRemoteStreaming, queuedFor, startNew, stop } from '../lib/assistantStore'
 import { useEscToStop } from '../lib/useEscToStop'
+import { useStickToBottom } from '../lib/useStickToBottom'
 import { useStepUp } from '../lib/useStepUp'
 import { PendingApproval } from './AssistantCards'
-import { ProfileBadge, TurnView } from './AssistantView'
+import { ProfileBadge, QueuedPrompts, TurnView } from './AssistantView'
 import { Icon } from './Icons'
 
 // A floating one-line Assistant at the bottom of the Overview (owner only): ask, read the answer in a panel that opens
@@ -24,17 +25,19 @@ export default function OverviewAssistant({ isAuth, onOpenAssistant }: { isAuth:
   }
   const s = useSyncExternalStore(assistantStore.subscribe, assistantStore.get)
   const { unlocked, busy: unlocking, error, unlock } = useStepUp('overview', isAuth, () => setInput(''))
-  const { chat, live } = s
+  const { chat, live, submitted } = s
+  const queued = queuedFor(s)
   const last = chat.turns[chat.turns.length - 1]
   const busy = live != null || isRemoteStreaming(s)
   const root = useRef<HTMLElement>(null)
   useEscToStop(unlocked && busy, stop, root)
+  const thread = useStickToBottom(`${chat.id}:${submitted}`, last)
   const asking = last?.parts.some(p => p.kind === 'tool' && /(^|__)request_approval$/.test(p.name) && !p.result)
 
   const send = (e: FormEvent) => {
     e.preventDefault()
     const q = input.trim()
-    if (!q || busy) return
+    if (!q) return
     setInput('')
     setOpen(true)
     void ask(q)
@@ -46,7 +49,7 @@ export default function OverviewAssistant({ isAuth, onOpenAssistant }: { isAuth:
       {unlocked && (
         <>
           <div className="ov-asst-approval"><PendingApproval hide={!!asking} /></div>
-          {last && (
+          {(last || queued.length > 0) && (
             <div className="ov-asst-out">
               <div className="ov-asst-actions">
                 <ProfileBadge profile={chat.profile} />
@@ -54,7 +57,12 @@ export default function OverviewAssistant({ isAuth, onOpenAssistant }: { isAuth:
                 <button type="button" className="ov-asst-ctl" onClick={onOpenAssistant} aria-label="Open in Assistant" title="Open in Assistant"><Icon name="expand" size={16} /></button>
                 {!busy && <button type="button" className="ov-asst-ctl" onClick={startNew} aria-label="New chat" title="New chat"><Icon name="plus" size={16} /></button>}
               </div>
-              {open && <ol className="as-thread ov-asst-thread"><TurnView turn={last} onOpenBrowser={onOpenAssistant} /></ol>}
+              {open && (
+                <ol className="as-thread ov-asst-thread" ref={thread}>
+                  {last && <TurnView turn={last} onOpenBrowser={onOpenAssistant} />}
+                  <QueuedPrompts items={queued} />
+                </ol>
+              )}
             </div>
           )}
         </>
@@ -71,11 +79,8 @@ export default function OverviewAssistant({ isAuth, onOpenAssistant }: { isAuth:
               autoComplete="off"
               enterKeyHint="send"
             />
-            {busy ? (
-              <button type="button" className="as-send" onClick={stop} aria-label="Stop" title="Stop (Esc)"><Icon name="stop" /></button>
-            ) : (
-              <button type="submit" className="as-send" disabled={!input.trim()} aria-label="Send" title="Send"><Icon name="send" /></button>
-            )}
+            {busy && <button type="button" className="as-send" onClick={stop} aria-label="Stop" title="Stop (Esc)"><Icon name="stop" /></button>}
+            {(!busy || input.trim()) && <button type="submit" className="as-send" disabled={!input.trim()} aria-label={busy ? 'Queue' : 'Send'} title={busy ? 'Send after this answer' : 'Send'}><Icon name="send" /></button>}
           </>
         ) : (
           <>

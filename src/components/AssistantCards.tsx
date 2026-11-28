@@ -180,7 +180,7 @@ export function requestSignIn(s: BrowserSite) {
 // with the wheel (or a finger), type (Korean too: the IME's committed text is sent), use shortcuts and paste, right on the page.
 // The agent and the owner share it. Events are queued and sent one at a time; moves and wheel turns are merged, typed
 // characters are joined, so a fast typist or a fling does not build a backlog.
-export function BrowserPanel({ onClose, wide, onToggleWide }: { onClose: () => void; wide: boolean; onToggleWide: () => void }) {
+export function BrowserPanel({ onClose, wide, canToggle, onToggleWide }: { onClose: () => void; wide: boolean; canToggle: boolean; onToggleWide: () => void }) {
   const [src, setSrc] = useState<string | null>(null)
   const [info, setInfo] = useState<BrowserState | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -505,7 +505,7 @@ export function BrowserPanel({ onClose, wide, onToggleWide }: { onClose: () => v
       <div className="br-head">
         <Icon name="globe" size={14} />
         <span className="br-title" title={info?.url}>{info ? (info.title || info.url) : 'Browser'}</span>
-        <button className="icon-btn br-wide-btn" onClick={onToggleWide} aria-label={wide ? 'Narrower browser' : 'Wider browser'} aria-pressed={wide} title={wide ? 'Narrower' : 'Wider (or drag the edge)'}><Icon name={wide ? 'collapse' : 'expand'} size={16} /></button>
+        <button className="icon-btn br-wide-btn" onClick={onToggleWide} disabled={!canToggle} aria-label={wide ? 'Narrower browser' : 'Wider browser'} aria-pressed={wide} title={!canToggle ? 'No room to widen: close the conversation list' : wide ? 'Narrower' : 'Wider (or drag the edge)'}><Icon name={wide ? 'collapse' : 'expand'} size={16} /></button>
         <button className="icon-btn" onClick={onClose} aria-label="Close browser" title="Close browser"><Icon name="close" size={16} /></button>
       </div>
       {pending && (

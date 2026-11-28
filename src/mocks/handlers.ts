@@ -67,10 +67,23 @@ const toolTurn = (): AssistantTurn => {
     ],
   }
 }
+// A click that failed once and then worked: its fold reads as succeeded.
+const retryTurn = (): AssistantTurn => {
+  const t = (id: string, name: string, input: unknown, output: string, error = false) => ({ kind: 'tool' as const, id, name, input, result: { error, output } })
+  return {
+    id: 's2c', question: 'Open the booking page of the practice room.', state: 'done', done: { ok: true, duration_ms: 9000 },
+    parts: [
+      t('r1', 'browser_click_text', { text: 'Room No. 5', nth: 1 }, 'error: only 1 visible match(es) for that text', true),
+      t('r2', 'browser_snapshot', {}, JSON.stringify({ title: 'Booking (mock)' })),
+      t('r3', 'browser_click', { ref: 10 }, JSON.stringify({ title: 'Room No. 5 (mock)' })),
+      { kind: 'text', text: 'The booking page of Room No. 5 is open.' },
+    ],
+  }
+}
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3600_000).toISOString()
 const convs: MockConv[] = [
   { id: '00000000-0000-4000-8000-000000000001', profile: 'personal', title: 'How much did I spend in October?', folder: 'money', created_at: hoursAgo(30), updated_at: hoursAgo(30), turns: [mockTurn('s1', 'How much did I spend in October?', 'In October you spent about ₩1,240,000 (mock numbers), mostly food and transport.')] },
-  { id: '00000000-0000-4000-8000-000000000002', profile: 'assistant', title: 'Any unread mail that needs a reply?', folder: 'mail', created_at: hoursAgo(5), updated_at: hoursAgo(5), turns: [mockTurn('s2', 'Any unread mail that needs a reply?', 'Two unread mails need a reply: the dentist (confirm Friday) and the landlord (lease question).'), toolTurn()] },
+  { id: '00000000-0000-4000-8000-000000000002', profile: 'assistant', title: 'Any unread mail that needs a reply?', folder: 'mail', created_at: hoursAgo(5), updated_at: hoursAgo(5), turns: [mockTurn('s2', 'Any unread mail that needs a reply?', 'Two unread mails need a reply: the dentist (confirm Friday) and the landlord (lease question).'), toolTurn(), retryTurn()] },
   { id: '00000000-0000-4000-8000-000000000003', profile: 'personal', title: 'Summarize my week', folder: 'summaries', created_at: hoursAgo(70), updated_at: hoursAgo(70), turns: [mockTurn('s3', 'Summarize my week', 'Four workouts, 7h 10m of sleep on average, and 12 of 15 tasks done (mock numbers).')] },
 ]
 // Scheduled reservations (the Integrations list and the proposal card's approval).
@@ -115,6 +128,7 @@ function assistantChat({ request }: { request: Request }) {
           } else if (e.type === 'tool') saved.parts.push({ kind: 'tool', id: e.id!, name: e.name!, input: e.input })
           else if (e.type === 'tool_result') { const p = saved.parts.find((x) => x.kind === 'tool' && x.id === e.id); if (p && p.kind === 'tool') p.result = { error: !!e.error, output: e.output ?? '' } }
         }
+        if (q().get('latency')) await sleep(latency()) // a slow first event: a new chat has no id until it arrives
         send({ type: 'conversation', id: convId, turn_id: saved.id })
         await sleep(300)
         if (profile === 'assistant' && /sign in|log ?in|로그인/i.test(question)) {

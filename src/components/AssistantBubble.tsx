@@ -5,9 +5,9 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { useStepUp } from '../lib/useStepUp'
 import { useEscToStop } from '../lib/useEscToStop'
-import { ask, assistantStore, isRemoteStreaming, startNew, stop } from '../lib/assistantStore'
+import { ask, assistantStore, isRemoteStreaming, queuedFor, startNew, stop } from '../lib/assistantStore'
 import { Icon } from './Icons'
-import { ProfileBadge, SUGGESTIONS, TurnView } from './AssistantView'
+import { ProfileBadge, QueuedPrompts, SUGGESTIONS, TurnView } from './AssistantView'
 
 // The passkey prompt leaves the page: remember that the panel was open so it is open again on return.
 // Read once and ignored after 5 minutes, so a later visit never opens it by surprise.
@@ -61,6 +61,7 @@ export default function AssistantBubble({ isAuth, onOpenTab }: { isAuth: boolean
   const panelRef = useRef<HTMLElement>(null)
   const last = chat.turns[chat.turns.length - 1]
   const earlier = chat.turns.length - 1
+  const queued = queuedFor(s)
 
   // Also keeps the expiry lock timer running while only the button is used.
   const { unlocked, busy: unlocking, error, unlock: doUnlock } = useStepUp('assistant', isAuth, () => setInput(''))
@@ -70,7 +71,7 @@ export default function AssistantBubble({ isAuth, onOpenTab }: { isAuth: boolean
   useEffect(() => {
     const el = bodyRef.current
     if (el && busy) el.scrollTop = el.scrollHeight
-  }, [last, busy, open])
+  }, [last, busy, open, queued.length])
   useEffect(() => {
     if (!open) return
     inputRef.current?.focus()
@@ -83,7 +84,7 @@ export default function AssistantBubble({ isAuth, onOpenTab }: { isAuth: boolean
 
   const send = (q: string) => {
     q = q.trim()
-    if (!q || busy) return
+    if (!q) return
     setInput('')
     void ask(q)
   }
@@ -177,7 +178,7 @@ export default function AssistantBubble({ isAuth, onOpenTab }: { isAuth: boolean
           ) : (
             <>
               <div className="as-fab-body" ref={bodyRef}>
-                {!last ? (
+                {!last && queued.length === 0 ? (
                   <div className="as-fab-suggestions">
                     {SUGGESTIONS.map(q => <button key={q} className="as-suggestion" onClick={() => send(q)}>{q}</button>)}
                   </div>
@@ -188,7 +189,10 @@ export default function AssistantBubble({ isAuth, onOpenTab }: { isAuth: boolean
                         {earlier} earlier message{earlier > 1 ? 's' : ''} in this chat
                       </button>
                     )}
-                    <ol className="as-thread as-fab-thread"><TurnView turn={last} /></ol>
+                    <ol className="as-thread as-fab-thread">
+                      {last && <TurnView turn={last} />}
+                      <QueuedPrompts items={queued} />
+                    </ol>
                   </>
                 )}
               </div>
@@ -200,9 +204,8 @@ export default function AssistantBubble({ isAuth, onOpenTab }: { isAuth: boolean
                   onChange={e => setInput(e.target.value)}
                   placeholder={chat.turns.length ? 'Ask a follow-up…' : 'Ask about your tasks, money, health…'}
                   maxLength={2000}
-                  disabled={busy}
                 />
-                <button className="icon-btn" type="submit" aria-label="Ask" title="Ask" disabled={!input.trim() || busy}><Icon name="send" /></button>
+                <button className="icon-btn" type="submit" aria-label={busy ? 'Queue' : 'Ask'} title={busy ? 'Send after this answer' : 'Ask'} disabled={!input.trim()}><Icon name="send" /></button>
               </form>
             </>
           )}

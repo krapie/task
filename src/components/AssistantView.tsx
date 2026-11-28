@@ -3,7 +3,8 @@ import { api } from '../lib/api'
 import { useStepUp } from '../lib/useStepUp'
 import { confirmDialog } from '../lib/notify'
 import { useEscToStop } from '../lib/useEscToStop'
-import { ask, assistantStore, isRemoteStreaming, moveChat, open, refreshList, remove, setChatProfile, setChoice, setError as setStoreError, startNew, stop } from '../lib/assistantStore'
+import { useStickToBottom } from '../lib/useStickToBottom'
+import { ask, assistantStore, dropQueued, isRemoteStreaming, moveChat, open, queuedFor, refreshList, remove, sendQueued, setChatProfile, setChoice, setError as setStoreError, startNew, stop, type QueuedPrompt } from '../lib/assistantStore'
 import { ActionCard, ApprovalCard, BrowserPanel, ReservationProposal, SiteProposal, isApprovalTool, isWriteTool, requestSignIn } from './AssistantCards'
 import { IntegrationsView, ReservationLine, ScheduleView } from './AssistantTools'
 import StepUpBar from './StepUpBar'
@@ -28,11 +29,16 @@ export const FOLDERS: { id: AssistantFolder; label: string }[] = [
 const SIDEBAR_MIN = 180
 const SIDEBAR_MAX = 480
 const SIDEBAR_DEFAULT = 280
-// The browser panel: dragged by its left edge, remembered; from BR_WIDE_AT up the conversation list folds away.
+// The newest chats, listed above the folders (they stay in their folder too).
+const RECENT_COUNT = 5
+// The browser panel: dragged by its left edge, remembered; from BR_WIDE_AT up it counts as wide.
 const BR_MIN = 320
 const BR_DEFAULT = 400
 const BR_WIDE_AT = 560
 const BR_CHAT_MIN = 300
+// The least the conversation list takes beside the browser: its own width while the browser can still reach BR_WIDE_AT,
+// narrower (down to SIDEBAR_MIN) on a tighter window. The same rule is in index.css (.as-br-open).
+const sidebarFloor = (splitW: number, width: number) => Math.max(SIDEBAR_MIN, Math.min(width, splitW - BR_CHAT_MIN - BR_WIDE_AT))
 const isPhone = () => window.matchMedia('(max-width: 600px)').matches
 // The agent's browser tools (names may carry the MCP server prefix).
 const BROWSER_TOOL = /(^|__)browser_(open|snapshot|click|click_text|type|press|select|scroll|back|request_login)$/
@@ -120,9 +126,20 @@ function groupParts(parts: AssistantPart[]): Block[] {
   return out
 }
 
-function ToolGroup({ parts }: { parts: ToolPart[] }) {
+const succeeded = (p: ToolPart) => !!p.result && !p.result.error
+// browser_click_text and browser_click are two ways to do one thing.
+const action = (name: string) => name.replace(/_text$/, '')
+
+// The failures a fold still reports. One is made good, and not counted, when the same action succeeded later in the
+// answer; the call keeps its own red dot inside. Another call that worked (a snapshot) does not make it good.
+function unrecovered(fold: ToolPart[], answer: AssistantPart[]): number {
+  return fold.filter(p => p.result?.error
+    && !answer.slice(answer.indexOf(p) + 1).some(q => q.kind === 'tool' && succeeded(q) && action(q.name) === action(p.name))).length
+}
+
+function ToolGroup({ parts, answer }: { parts: ToolPart[]; answer: AssistantPart[] }) {
   const running = parts.filter(p => !p.result)
-  const failed = parts.filter(p => p.result?.error).length
+  const failed = unrecovered(parts, answer)
   const state = running.length ? 'running' : failed ? 'error' : 'ok'
   return (
     <details className="tool-group">
@@ -217,7 +234,7 @@ export function TurnView({ turn, onOpenBrowser }: { turn: AssistantTurn; onOpenB
       <div className="as-answer">
         {turn.notice && <p className="as-meta">{turn.notice}</p>}
         {groupParts(turn.parts).map(b => {
-          if (b.kind === 'tools') return <ToolGroup key={`g${b.key}`} parts={b.parts} />
+          if (b.kind === 'tools') return <ToolGroup key={`g${b.key}`} parts={b.parts} answer={turn.parts} />
           const p = b.part
           if (p.kind === 'text') return <Markdown key={b.key} text={tx.t(p.text)} />
           const proposalDone = !!p.result && !p.result.error
@@ -244,6 +261,20 @@ export function TurnView({ turn, onOpenBrowser }: { turn: AssistantTurn; onOpenB
   )
 }
 
+// Prompts waiting for their turn, under the chat they belong to.
+export function QueuedPrompts({ items }: { items: QueuedPrompt[] }) {
+  return items.map(q => (
+    <li key={q.id} className="as-turn as-queued">
+      <div className="as-user"><div className="as-bubble">{q.question}</div></div>
+      <div className="as-queued-row">
+        <span className="as-meta">{q.held ? 'Not sent' : 'Queued'}</span>
+        {q.held && <button type="button" className="btn-ghost btn-sm" onClick={() => sendQueued(q.id)}>Send</button>}
+        <button type="button" className="btn-ghost btn-sm" onClick={() => dropQueued(q.id)}>Remove</button>
+      </div>
+    </li>
+  ))
+}
+
 function Composer({ value, onChange, onSubmit, onStop, busy, placeholder }: {
   placeholder: string
   value: string
@@ -266,11 +297,8 @@ function Composer({ value, onChange, onSubmit, onStop, busy, placeholder }: {
   return (
     <form className="as-composer" onSubmit={submit}>
       <textarea ref={ref} rows={1} placeholder={placeholder} value={value} onChange={e => onChange(e.target.value)} onKeyDown={onKeyDown} aria-label="Message" />
-      {busy ? (
-        <button type="button" className="as-send" onClick={onStop} aria-label="Stop" title="Stop (Esc)"><Icon name="stop" /></button>
-      ) : (
-        <button type="submit" className="as-send" disabled={!value.trim()} aria-label="Send" title="Send"><Icon name="send" /></button>
-      )}
+      {busy && <button type="button" className="as-send" onClick={onStop} aria-label="Stop" title="Stop (Esc)"><Icon name="stop" /></button>}
+      {(!busy || value.trim()) && <button type="submit" className="as-send" disabled={!value.trim()} aria-label={busy ? 'Queue' : 'Send'} title={busy ? 'Send after this answer' : 'Send'}><Icon name="send" /></button>}
     </form>
   )
 }
@@ -318,7 +346,9 @@ export default function AssistantView({ isAuth, initialChatId, onOpenNotes, draf
     try { const v = JSON.parse(readStore('kp-as-folders-closed') ?? '[]'); return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [] } catch { return [] }
   })
   const [browserOpen, setBrowserOpen] = useState(false)
-  const { choice, chat, list, live, loading: loadingChat, error: chatError } = useSyncExternalStore(assistantStore.subscribe, assistantStore.get)
+  const store = useSyncExternalStore(assistantStore.subscribe, assistantStore.get)
+  const { choice, chat, list, live, loading: loadingChat, error: chatError, submitted } = store
+  const queued = queuedFor(store)
   // The agent of this chat, or of the next new chat when the owner picked one (null = Auto, not routed yet).
   const profile: AssistantProfile | null = chat.profile ?? (chat.id ? null : choice === 'auto' ? null : choice)
   // What the chat area shows: the conversation, or one of the two views opened from the top bar (they used to sit in the browser panel).
@@ -327,7 +357,7 @@ export default function AssistantView({ isAuth, initialChatId, onOpenNotes, draf
   const showBrowser = browserOpen && (chat.profile === 'assistant' || browserForced)
   const toggleTool = (t: 'integrations' | 'schedule') => setTool(cur => (cur === t ? 'chat' : t))
   const setUpSignIn = (site: Parameters<typeof requestSignIn>[0]) => { setBrowserForced(true); setBrowserOpen(true); requestSignIn(site) }
-  const scrollRef = useRef<HTMLDivElement>(null)
+  const scrollRef = useStickToBottom(`${chat.id}:${submitted}`, chat.turns)
   const pendingOpen = useRef(initialChatId)
 
   const onLock = () => { setMasked(false); setInput('') }
@@ -337,7 +367,7 @@ export default function AssistantView({ isAuth, initialChatId, onOpenNotes, draf
 
   const busy = live != null
   const mainRef = useRef<HTMLElement>(null)
-  const remoteStreaming = isRemoteStreaming({ choice, chat, list, live, loading: loadingChat, error: chatError })
+  const remoteStreaming = isRemoteStreaming(store)
   useEscToStop(unlocked && (busy || remoteStreaming), stop, mainRef) // Esc in the chat interrupts the agent; the browser panel keeps its own keys
 
   // The Browser panel opens by itself when the agent starts using the browser in an answer (once per answer: closing it
@@ -370,11 +400,6 @@ export default function AssistantView({ isAuth, initialChatId, onOpenNotes, draf
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft])
 
-  useEffect(() => {
-    const el = scrollRef.current
-    if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 160) el.scrollTop = el.scrollHeight
-  }, [chat.turns])
-
   const send = (q: string) => { setInput(''); void ask(q) }
   const openChat = (id: string) => { setSidebar(false); setTool('chat'); void open(id) }
   const newChat = () => { startNew(); setSidebar(false); setTool('chat'); setInput('') }
@@ -384,10 +409,17 @@ export default function AssistantView({ isAuth, initialChatId, onOpenNotes, draf
   }
 
   // The browser panel keeps BR_CHAT_MIN for the chat; a window that shrank later is handled by the panel's max-width in CSS.
-  const clampBr = (w: number) => Math.round(Math.max(BR_MIN, Math.min(w, (splitRef.current?.clientWidth ?? window.innerWidth) - BR_CHAT_MIN)))
+  const clampBr = (w: number) => {
+    const splitW = splitRef.current?.clientWidth ?? window.innerWidth
+    return Math.round(Math.max(BR_MIN, Math.min(w, splitW - BR_CHAT_MIN - (sbHidden ? 0 : sidebarFloor(splitW, sbWidth)))))
+  }
   const resizeBr = (w: number) => { const v = clampBr(w); setBrWidth(v); writeStore('kp-as-browser-w', String(v)) }
   const brEff = clampBr(brWidth) // what fits now
-  const toggleBrWide = () => resizeBr(brEff >= BR_WIDE_AT ? BR_DEFAULT : Math.min(1100, (splitRef.current?.clientWidth ?? 1200) - 340))
+  // On a window too small for BR_WIDE_AT, "wide" is as wide as it fits; with no room beyond the default the button is off.
+  const brMax = clampBr(Infinity)
+  const brWide = brEff >= Math.min(BR_WIDE_AT, Math.max(BR_DEFAULT + 1, brMax))
+  const canToggleBr = brWide || brMax > BR_DEFAULT
+  const toggleBrWide = () => resizeBr(brWide ? BR_DEFAULT : 1100)
   const startBrDrag = (e: ReactPointerEvent<HTMLDivElement>) => {
     e.preventDefault()
     const el = e.currentTarget
@@ -414,28 +446,32 @@ export default function AssistantView({ isAuth, initialChatId, onOpenNotes, draf
   }
   const clampWidth = (w: number) => Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, Math.round(w)))
   const resizeTo = (w: number) => { const v = clampWidth(w); setSbWidth(v); writeStore('kp-as-sidebar-w', String(v)) }
+  // Beside the browser the list may be shown narrower than the stored width: resize from what is on screen, up to what fits.
+  const sidebarMax = () => (showBrowser ? Math.max(SIDEBAR_MIN, (splitRef.current?.clientWidth ?? window.innerWidth) - BR_CHAT_MIN - brEff) : SIDEBAR_MAX)
+  const shownWidth = (resizer: HTMLElement) => (resizer.previousElementSibling as HTMLElement | null)?.offsetWidth ?? sbWidth
   const startDrag = (e: ReactPointerEvent<HTMLDivElement>) => {
     e.preventDefault()
     const el = e.currentTarget
     const startX = e.clientX
-    const startW = sbWidth
+    const startW = shownWidth(el)
+    const max = sidebarMax()
     el.setPointerCapture(e.pointerId)
     setDragging(true)
-    const move = (ev: PointerEvent) => setSbWidth(clampWidth(startW + ev.clientX - startX))
+    const move = (ev: PointerEvent) => setSbWidth(clampWidth(Math.min(max, startW + ev.clientX - startX)))
     const up = (ev: PointerEvent) => {
       el.removeEventListener('pointermove', move)
       el.removeEventListener('pointerup', up)
       el.removeEventListener('pointercancel', up)
       setDragging(false)
-      resizeTo(startW + ev.clientX - startX)
+      if (ev.clientX !== startX) resizeTo(Math.min(max, startW + ev.clientX - startX)) // a click alone changes nothing
     }
     el.addEventListener('pointermove', move)
     el.addEventListener('pointerup', up)
     el.addEventListener('pointercancel', up)
   }
   const onResizerKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === 'ArrowLeft') { e.preventDefault(); resizeTo(sbWidth - 16) }
-    else if (e.key === 'ArrowRight') { e.preventDefault(); resizeTo(sbWidth + 16) }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); resizeTo(shownWidth(e.currentTarget) - 16) }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); resizeTo(Math.min(sidebarMax(), shownWidth(e.currentTarget) + 16)) }
     else if (e.key === 'Home') { e.preventDefault(); resizeTo(SIDEBAR_DEFAULT) }
   }
   // Phones: the sidebar is a drawer, so closing it only hides the drawer. Desktop: collapse it, remembered.
@@ -453,7 +489,11 @@ export default function AssistantView({ isAuth, initialChatId, onOpenNotes, draf
     setClosedFolders(next)
     writeStore('kp-as-folders-closed', JSON.stringify(next))
   }
-  const groups = FOLDERS.map(f => ({ ...f, items: (list ?? []).filter(c => (c.folder ?? 'other') === f.id) })).filter(g => g.items.length > 0)
+  const recent = [...(list ?? [])].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, RECENT_COUNT)
+  const groups = [
+    { id: 'recent', label: 'Recent', items: recent },
+    ...FOLDERS.map(f => ({ ...f, items: (list ?? []).filter(c => (c.folder ?? 'other') === f.id) })),
+  ].filter(g => g.items.length > 0)
   const currentFolder: AssistantFolder = list?.find(c => c.id === chat.id)?.folder ?? 'other'
 
   const composer = <Composer placeholder={profile === 'assistant' ? 'Ask me to do something: add an event, check mail, book a table' : profile === 'personal' ? 'Ask about your money, health, notes or the market' : 'Ask me to do something, or about your money, health, notes'} value={input} onChange={setInput} onSubmit={() => send(input)} onStop={stop} busy={busy || remoteStreaming} />
@@ -465,7 +505,7 @@ export default function AssistantView({ isAuth, initialChatId, onOpenNotes, draf
       {!unlocked ? (
         <Empty icon="assistant" title="Assistant is locked" hint="Unlock with your passkey. One chat list, two agents: Assistant adds events and todos, checks mail and uses a browser; Personal answers about money, health, notes and the market, and holds the Tuesday market note." />
       ) : (
-        <div ref={splitRef} className={`split-view as-split${sidebar ? ' as-sidebar-open' : ''}${sbHidden ? ' as-collapsed' : ''}${dragging ? ' as-dragging' : ''}${brDragging ? ' br-dragging' : ''}${showBrowser && brEff >= BR_WIDE_AT ? ' as-br-wide' : ''}${masked ? ' as-masked' : ''}`} style={{ '--as-sidebar-w': `${sbWidth}px`, '--br-w': `${brEff}px` } as CSSProperties}>
+        <div ref={splitRef} className={`split-view as-split${sidebar ? ' as-sidebar-open' : ''}${sbHidden ? ' as-collapsed' : ''}${dragging ? ' as-dragging' : ''}${brDragging ? ' br-dragging' : ''}${showBrowser ? ' as-br-open' : ''}${masked ? ' as-masked' : ''}`} style={{ '--as-sidebar-w': `${sbWidth}px`, '--br-w': `${brEff}px` } as CSSProperties}>
           <aside className="split-sidebar as-sidebar" aria-label="Conversations">
             <ReservationLine onOpen={() => { setTool('schedule'); setSidebar(false) }} />
             <div className="as-sidebar-actions">
@@ -487,7 +527,7 @@ export default function AssistantView({ isAuth, initialChatId, onOpenNotes, draf
                     </button>
                   </li>,
                   ...(open ? g.items.map(c => (
-                    <li key={c.id} className={`as-chat${c.id === chat.id ? ' active' : ''}`}>
+                    <li key={`${g.id}-${c.id}`} className={`as-chat${c.id === chat.id ? ' active' : ''}`}>
                       <button className="as-history-item" onClick={() => openChat(c.id)} title={c.title}>
                         {c.streaming && <span className="as-live-dot" aria-label="answering" />}
                         <span className="as-history-title">{c.title}</span>
@@ -507,7 +547,7 @@ export default function AssistantView({ isAuth, initialChatId, onOpenNotes, draf
             aria-label="Resize conversation list"
             aria-valuemin={SIDEBAR_MIN}
             aria-valuemax={SIDEBAR_MAX}
-            aria-valuenow={sbWidth}
+            aria-valuenow={Math.min(sbWidth, sidebarMax())}
             tabIndex={0}
             onPointerDown={startDrag}
             onKeyDown={onResizerKey}
@@ -558,7 +598,7 @@ export default function AssistantView({ isAuth, initialChatId, onOpenNotes, draf
               </div>
             ) : loadingChat ? (
               <div className="as-scroll"><Loading rows={5} /></div>
-            ) : chat.turns.length === 0 ? (
+            ) : chat.turns.length === 0 && queued.length === 0 ? (
               <div className="as-empty">
                 <Icon name="assistant" size={28} className="empty-icon" />
                 <h1>{profile === 'assistant' ? 'What should I do?' : profile === 'personal' ? 'What do you want to know?' : 'How can I help?'}</h1>
@@ -575,11 +615,14 @@ export default function AssistantView({ isAuth, initialChatId, onOpenNotes, draf
             ) : (
               <>
                 <div className="as-scroll" ref={scrollRef}>
-                  <ol className="as-thread">{chat.turns.map(t => <TurnView key={t.id} turn={t} onOpenBrowser={chat.profile === 'assistant' ? () => setBrowserOpen(true) : undefined} />)}</ol>
+                  <ol className="as-thread">
+                    {chat.turns.map(t => <TurnView key={t.id} turn={t} onOpenBrowser={chat.profile === 'assistant' ? () => setBrowserOpen(true) : undefined} />)}
+                    <QueuedPrompts items={queued} />
+                  </ol>
                 </div>
                 <div className="as-dock">
                   {composer}
-                  <p className="as-meta as-hint">{remoteStreaming ? 'Answering in the background · this view follows it · Esc to stop' : busy ? 'Esc to stop' : 'Enter to send · shift+enter for a new line'}</p>
+                  <p className="as-meta as-hint">{remoteStreaming ? 'Answering in the background · Enter to queue · Esc to stop' : busy ? 'Enter to queue · Esc to stop' : 'Enter to send · shift+enter for a new line'}</p>
                 </div>
               </>
             )}
@@ -598,7 +641,7 @@ export default function AssistantView({ isAuth, initialChatId, onOpenNotes, draf
                 onKeyDown={onBrKey}
                 onDoubleClick={() => resizeBr(BR_DEFAULT)}
               />
-              <BrowserPanel onClose={() => { setBrowserOpen(false); setBrowserForced(false) }} wide={brEff >= BR_WIDE_AT} onToggleWide={toggleBrWide} />
+              <BrowserPanel onClose={() => { setBrowserOpen(false); setBrowserForced(false) }} wide={brWide} canToggle={canToggleBr} onToggleWide={toggleBrWide} />
             </>
           )}
         </div>
