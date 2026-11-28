@@ -10,6 +10,7 @@ import { TranslateError, translateTexts } from './translate.js'
 import { startMetricsServer, telemetry, withSpan } from './telemetry.js'
 import { poolOptions, warmPool } from './pool.js'
 import { noteAccess, NOTE_EDIT_AUDIT_WINDOW_MINUTES } from './notes-access.js'
+import { occursOn } from './recurrence.js'
 import { ACTIVE as RESERVATION_ACTIVE, FINISHED as RESERVATION_FINISHED, STATES as RESERVATION_STATES, canMove, jobFromInput, pushFor, kstDate, seriesPlan, seriesPush } from './reservations.js'
 import { AGENT_LOGIN_STATUSES, SEED_SITES, allowedDomains, duplicateOf, siteChanges, siteFromInput, tooManyDomains } from './browser-sites.js'
 
@@ -1101,16 +1102,17 @@ async function checkAndPushTasks() {
       [slotDate]
     )
 
-    // Calendar events covering this slot date not yet completed
-    const { rows: events } = await pool.query(`
-      SELECT e.id, e.title AS text FROM events e
-      WHERE e.start_date <= $1 AND e.end_date >= $1
+    // Calendar events on this slot date (repeating ones included) not yet completed
+    const { rows: candidates } = await pool.query(`
+      SELECT e.id, e.title AS text, e.start_date, e.end_date, e.recurrence FROM events e
+      WHERE (COALESCE(e.recurrence, '') <> '' OR (e.start_date <= $1 AND e.end_date >= $1))
         AND NOT EXISTS (
           SELECT 1 FROM event_completions ec
           WHERE ec.event_id = e.id AND ec.slot_date = $2
         )
       ORDER BY e.time NULLS LAST
     `, [slotDate, slotDate])
+    const events = candidates.filter(e => occursOn(e, slotDate))
 
     // Todos due today that are incomplete
     const { rows: todos } = await pool.query(
@@ -1147,8 +1149,7 @@ async function checkAndPushTasks() {
 // Check every minute whether it's time to send the task digest
 setInterval(checkAndPushTasks, 60_000)
 
-// ── Finance reminder (own scheduler, not routed through events/recurrence —
-// see the recurrence bug noted in checkAndPushTasks' event query above) ──
+// ── Finance reminder (own scheduler, not routed through events/recurrence) ──
 // Two independent triggers sharing one settings toggle:
 //   (a) scheduled monthly nudge on a configured day/hour/minute — "do it"
 //   (b) a 35-day-since-last-ingest safety net — "you forgot", fires at most
