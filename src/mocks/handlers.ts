@@ -97,11 +97,36 @@ const retryTurn = (): AssistantTurn => {
     ],
   }
 }
+// show_chart calls of every type (mock numbers): a trend with a gap, two series per day, categories, parts of a whole,
+// four series, and a refused call that stays a plain tool call.
+const days = (n: number) => Array.from({ length: n }, (_, i) => new Date(Date.now() - (n - 1 - i) * 86_400_000 + 9 * 3600_000).toISOString().slice(0, 10))
+const chartCall = (id: string, input: object, error?: string) => ({ kind: 'tool' as const, id, name: 'show_chart', input, result: { error: !!error, output: error ?? JSON.stringify({ status: 'shown' }) } })
+const spendingChart = () => ({ type: 'bar', title: '카테고리별 지출 (11월)', unit: 'KRW', x: ['식비', '교통', '쇼핑', '구독·통신', '의료·건강', '문화·여가'], series: [{ name: '11월', values: [612400, 184000, 455900, 98700, 64000, 132500] }], note: '2026-11-01 ~ 11-29 · finance database (mock)' })
+const sleepChart = () => ({ type: 'line', title: 'Sleep, last 14 nights', unit: 'h', x: days(14), series: [{ name: 'Asleep', values: [6.8, 7.2, 6.1, 7.5, 8.0, 7.1, 6.4, null, 6.9, 7.3, 7.7, 6.2, 7.0, 7.4] }], note: 'Apple Health (mock); one night has no record' })
+const chartTurn = (): AssistantTurn => ({
+  id: 's4', question: 'Show my sleep, exercise and spending as charts.', state: 'done', done: { ok: true, duration_ms: 14000 },
+  parts: [
+    { kind: 'tool', id: 'c0', name: 'health_summary', input: { from: days(14)[0], to: days(14)[13] }, result: { error: false, output: '{}' } },
+    { kind: 'text', text: 'You slept about 7 hours a night; the shortest night was 6.1 hours.' },
+    chartCall('c1', sleepChart()),
+    { kind: 'text', text: 'Exercise reached the goal on 4 of the last 7 days.' },
+    chartCall('c2', { type: 'column', title: 'Exercise against the goal', unit: 'min', x: days(7), series: [{ name: 'Done', values: [42, 18, 55, 0, 31, 64, 22] }, { name: 'Goal', values: [30, 30, 30, 30, 30, 30, 30] }], note: 'Last 7 days (mock)' }),
+    chartCall('c3', spendingChart()),
+    chartCall('c4', { type: 'share', title: 'Portfolio by cost', unit: 'KRW', x: ['S&P 500 ETF', 'Nasdaq 100 ETF', 'Dividend ETF', 'Covered-call ETF', 'Cash'], series: [{ name: 'Cost', values: [18400000, 12100000, 6200000, 4300000, 150000] }], note: 'Snapshot 2026-11-20 (mock)' }),
+    chartCall('c5', { type: 'line', title: 'Monthly spending by type, a long title that has to wrap on a phone', unit: 'KRW', x: ['2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11'], series: [{ name: 'Food', values: [520000, 610000, 575000, 640000, 590000, 612400] }, { name: 'Shopping', values: [210000, 480000, 190000, 350000, 270000, 455900] }, { name: 'Transport', values: [150000, 162000, 171000, 149000, 190000, 184000] }, { name: 'Culture', values: [90000, 60000, 230000, 110000, 80000, 132500] }] }),
+    chartCall('c6', { type: 'column', title: 'Profit and loss by month', unit: 'KRW', x: ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11'], series: [{ name: 'P&L', values: [320000, -180000, 0, 540000, -60000] }] }),
+    chartCall('c7', { type: 'bar', title: 'Spending, October and November', unit: 'KRW', x: ['식비', '쇼핑', '교통'], series: [{ name: 'October', values: [1590000, 270000, 9000] }, { name: 'November', values: [612400, 455900, 184000] }] }),
+    chartCall('c9', { type: 'line', title: 'Long series names', unit: 'KRW', x: ['2026-09', '2026-10', '2026-11'], series: [{ name: 'Subscriptions and phone bills (mock)', values: [18400000, 12100000, 6200000] }, { name: 'Medical, health and insurance (mock)', values: [4300000, 150000, 900000] }] }),
+    chartCall('c10', { type: 'column', title: 'Nothing recorded', unit: 'min', x: days(5), series: [{ name: 'Exercise', values: [0, 0, 0, 0, 0] }] }),
+    chartCall('c8', { type: 'line', title: 'Refused', x: ['a'], series: [{ name: 'a', values: [1] }] }, 'error: a line chart takes 2 to 120 x entries, got 1'),
+  ],
+})
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3600_000).toISOString()
 const convs: MockConv[] = [
   { id: '00000000-0000-4000-8000-000000000001', profile: 'personal', title: 'How much did I spend in October?', folder: 'money', created_at: hoursAgo(30), updated_at: hoursAgo(30), turns: [mockTurn('s1', 'How much did I spend in October?', 'In October you spent about ₩1,240,000 (mock numbers), mostly food and transport.')] },
   { id: '00000000-0000-4000-8000-000000000002', profile: 'assistant', title: 'Any unread mail that needs a reply?', folder: 'mail', created_at: hoursAgo(5), updated_at: hoursAgo(5), turns: [mockTurn('s2', 'Any unread mail that needs a reply?', 'Two unread mails need a reply: the dentist (confirm Friday) and the landlord (lease question).'), toolTurn(), retryTurn()] },
   { id: '00000000-0000-4000-8000-000000000003', profile: 'personal', title: 'Summarize my week', folder: 'summaries', created_at: hoursAgo(70), updated_at: hoursAgo(70), turns: [mockTurn('s3', 'Summarize my week', 'Four workouts, 7h 10m of sleep on average, and 12 of 15 tasks done (mock numbers).')] },
+  { id: '00000000-0000-4000-8000-000000000004', profile: 'personal', title: 'Show my sleep, exercise and spending as charts', folder: 'health', created_at: hoursAgo(90), updated_at: hoursAgo(90), turns: [chartTurn()] },
 ]
 // Scheduled reservations (the Integrations list and the proposal card's approval).
 const hAgo = (h: number) => new Date(Date.now() - h * 3600_000).toISOString()
@@ -200,6 +225,14 @@ function assistantChat({ request }: { request: Request }) {
           db.events.push(ev as (typeof db.events)[number])
           send({ type: 'tool_result', id: 'w1', error: false, output: JSON.stringify({ created: 'event', id: ev.id, title: ev.title, start_date: iso, end_date: iso, time: '15:00' }) })
           send({ type: 'text', text: `Added **Dentist** today (${iso}) at 15:00.` })
+        } else if (/chart|graph|sleep|차트|그래프|수면/i.test(question)) {
+          const input = /sleep|수면/i.test(question) ? sleepChart() : spendingChart()
+          send({ type: 'text', text: 'Here it is (mock numbers).' })
+          send({ type: 'tool', id: `c-${uid()}`, name: 'show_chart', input })
+          const id = (saved.parts[saved.parts.length - 1] as { id: string }).id
+          await sleep(300)
+          send({ type: 'tool_result', id, error: false, output: JSON.stringify({ status: 'shown' }) })
+          send({ type: 'text', text: 'Open Data under the chart for the figures.' })
         } else {
           send({ type: 'text', text: 'This month you spent about ₩1,240,000 (mock numbers). Hand this chat to Assistant if you want me to change something.' })
         }

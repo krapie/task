@@ -12,6 +12,8 @@ import StepUpBar from './StepUpBar'
 import { Icon } from './Icons'
 import { Empty, Loading } from './Ui'
 import { Markdown } from './Markdown'
+import ChatChart from './ChatChart'
+import { parseChart } from '../lib/chartSpec'
 import { TranslateButton } from './TranslateButton'
 import { useTranslation } from '../lib/translate'
 import type { AssistantChoice, AssistantFolder, AssistantPart, AssistantProfile, AssistantSummary, AssistantTurn } from '../types'
@@ -105,11 +107,12 @@ function ToolCall({ part }: { part: Extract<AssistantPart, { kind: 'tool' }> }) 
 
 type ToolPart = Extract<AssistantPart, { kind: 'tool' }>
 
-// A tool call that has a card of its own (a proposal to apply, an approval, a change to undo) stays outside the group.
+// A tool call that has a card of its own (a chart, a proposal to apply, an approval, a change to undo) stays outside the group.
 // Decided by name only, so a call does not jump out of its group when its result arrives.
 const PROPOSAL_TOOL = /(^|__)(propose_note|propose_site|propose_reservation)$/
+const CHART_TOOL = /(^|__)show_chart$/
 function hasCard(p: ToolPart): boolean {
-  return PROPOSAL_TOOL.test(p.name) || isWriteTool(p.name) || isApprovalTool(p.name)
+  return CHART_TOOL.test(p.name) || PROPOSAL_TOOL.test(p.name) || isWriteTool(p.name) || isApprovalTool(p.name)
 }
 
 // Consecutive plain tool calls fold into one closed block; cards and text break the run, so the order never changes.
@@ -239,6 +242,9 @@ export function TurnView({ turn, onOpenBrowser }: { turn: AssistantTurn; onOpenB
           const p = b.part
           if (p.kind === 'text') return <Markdown key={b.key} text={tx.t(p.text)} />
           const proposalDone = !!p.result && !p.result.error
+          // A call that cannot be drawn (refused, or still running) shows as a plain tool call.
+          const chart = CHART_TOOL.test(p.name) && proposalDone ? parseChart(p.input) : null
+          if (chart) return <ChatChart key={p.id} spec={chart} />
           if (p.name.endsWith('propose_note') && proposalDone) return <NoteProposal key={p.id} part={p} />
           if (p.name.endsWith('propose_site') && proposalDone) return <SiteProposal key={p.id} part={p} />
           if (p.name.endsWith('propose_reservation') && proposalDone) return <ReservationProposal key={p.id} part={p} />
