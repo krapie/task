@@ -3848,8 +3848,13 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, [tabindex]
 .md p, .md-list { margin: 0; }
 .md-list { padding-left: var(--kp-space-5); display: flex; flex-direction: column; gap: var(--kp-space-1); }
 .md-tasks { list-style: none; padding-left: 0; }
-.md-task { display: flex; gap: var(--kp-space-2); align-items: baseline; }
+.md-task { display: flex; flex-wrap: wrap; gap: var(--kp-space-1) var(--kp-space-2); align-items: baseline; }
+.md-task > span { flex: 1 1 0; min-width: 0; }
 .md-task input { accent-color: var(--kp-fg); margin: 0; flex: none; }
+/* Sub-lists step in by the same indent as the first level, below their item (also under a checkbox). */
+.md-list li > .md-list { margin-top: var(--kp-space-1); }
+.md-task > .md-list { flex-basis: 100%; }
+.md-list .md-tasks { padding-left: var(--kp-space-5); }
 .md-task-done > span { color: var(--kp-fg-2); }
 .md code { font-family: var(--kp-font-mono); font-size: var(--kp-text-ui); background: var(--kp-bg-muted); border-radius: var(--kp-radius-xs); padding: 1px 5px; }
 .md-code { font-family: var(--kp-font-mono); font-size: var(--kp-text-ui); background: var(--kp-bg-subtle); border: 1px solid var(--kp-border-faint); border-radius: var(--kp-radius-sm); padding: var(--kp-space-3); overflow-x: auto; margin: 0; }

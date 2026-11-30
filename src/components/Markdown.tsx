@@ -1,4 +1,4 @@
-// Minimal Markdown for agent answers: paragraphs, headings, lists, GFM
+// Minimal Markdown for agent answers: paragraphs, headings, nested lists, GFM
 // tables, fenced code, inline code/bold/italic and http(s) links. Output is
 // React elements only (no innerHTML), because answers can quote untrusted
 // data such as log lines or stored URLs.
@@ -38,6 +38,83 @@ const cells = (l: string) =>
     .replace(/\|$/, '')
     .split('|')
     .map((c) => c.trim())
+
+const LIST_ITEM = /^(\s*)([-*]|\d+\.)\s+/
+const indentOf = (space: string) => space.replace(/\t/g, '    ').length
+
+interface ListItem { text: string; lists: List[] }
+interface List { indent: number; ordered: boolean; start: number; items: ListItem[] }
+
+// Reads the list that starts at lines[from]. An item indented two or more past its list opens a sub-list under the item
+// above. A blank line ends the list unless an indented item follows; a numbered list keeps its own numbers either way.
+function readList(lines: string[], from: number): { lists: List[]; next: number } {
+  const lists: List[] = []
+  const stack: List[] = [] // the open levels, outermost first
+  let i = from
+  while (i < lines.length) {
+    const line = lines[i]
+    const m = LIST_ITEM.exec(line)
+    if (m) {
+      const indent = indentOf(m[1])
+      const ordered = /\d/.test(m[2])
+      while (stack.length > 1 && indent < stack[stack.length - 2].indent + 2) stack.pop()
+      let list = stack[stack.length - 1]
+      const deeper = !!list && indent >= list.indent + 2
+      // A new level, or the other kind of marker at the same one, is a list of its own.
+      if (!list || deeper || list.ordered !== ordered) {
+        if (list && !deeper) stack.pop()
+        const parent = stack[stack.length - 1]
+        list = { indent, ordered, start: ordered ? parseInt(m[2], 10) : 1, items: [] }
+        ;(parent ? parent.items[parent.items.length - 1].lists : lists).push(list)
+        stack.push(list)
+      }
+      list.items.push({ text: line.slice(m[0].length), lists: [] })
+      i++
+    } else if (stack.length && /^\s{2,}\S/.test(line)) {
+      // An indented line continues the item right above it (wrapped text), so the text keeps its order.
+      const { items } = stack[stack.length - 1]
+      items[items.length - 1].text += ' ' + line.trim()
+      i++
+    } else if (!line.trim()) {
+      let j = i
+      while (j < lines.length && !lines[j].trim()) j++
+      const after = LIST_ITEM.exec(lines[j] ?? '')
+      if (!after || indentOf(after[1]) < stack[0].indent + 2) break
+      i = j
+    } else break
+  }
+  return { lists, next: i }
+}
+
+const TASK = /^\[( |x|X)\]\s+/
+
+function renderList(list: List, key: number): ReactNode {
+  const Tag = list.ordered ? 'ol' : 'ul'
+  return (
+    <Tag key={key} className={list.items.some((it) => TASK.test(it.text)) ? 'md-list md-tasks' : 'md-list'} start={list.ordered ? list.start : undefined}>
+      {list.items.map((it, j) => {
+        const t = TASK.exec(it.text)
+        const sub = it.lists.map(renderList)
+        if (!t) {
+          return (
+            <li key={j}>
+              {inline(it.text)}
+              {sub}
+            </li>
+          )
+        }
+        const done = t[1] !== ' '
+        return (
+          <li key={j} className={done ? 'md-task md-task-done' : 'md-task'}>
+            <input type="checkbox" checked={done} disabled aria-label={done ? 'done' : 'to do'} />
+            <span>{inline(it.text.slice(t[0].length))}</span>
+            {sub}
+          </li>
+        )
+      })}
+    </Tag>
+  )
+}
 
 export function Markdown({ text }: { text: string }) {
   const lines = text.replace(/\r\n/g, '\n').split('\n')
@@ -107,33 +184,10 @@ export function Markdown({ text }: { text: string }) {
       continue
     }
 
-    const listItem = /^\s*([-*]|\d+\.)\s+/
-    if (listItem.test(line)) {
-      const ordered = /^\s*\d+\./.test(line)
-      const items: string[] = []
-      while (i < lines.length) {
-        if (listItem.test(lines[i])) items.push(lines[i++].replace(listItem, ''))
-        // An indented line continues the item above (wrapped text).
-        else if (items.length && /^\s{2,}\S/.test(lines[i])) items[items.length - 1] += ' ' + lines[i++].trim()
-        else break
-      }
-      const List = ordered ? 'ol' : 'ul'
-      const task = (it: string) => /^\[( |x|X)\]\s+/.exec(it)
-      blocks.push(
-        <List key={key} className={items.some(task) ? 'md-list md-tasks' : 'md-list'}>
-          {items.map((it, j) => {
-            const t = task(it)
-            if (!t) return <li key={j}>{inline(it)}</li>
-            const done = t[1] !== ' '
-            return (
-              <li key={j} className={done ? 'md-task md-task-done' : 'md-task'}>
-                <input type="checkbox" checked={done} disabled aria-label={done ? 'done' : 'to do'} />
-                <span>{inline(it.slice(t[0].length))}</span>
-              </li>
-            )
-          })}
-        </List>,
-      )
+    if (LIST_ITEM.test(line)) {
+      const { lists, next } = readList(lines, i)
+      i = next
+      for (const l of lists) blocks.push(renderList(l, blocks.length))
       continue
     }
 
@@ -142,7 +196,7 @@ export function Markdown({ text }: { text: string }) {
       i < lines.length &&
       lines[i].trim() &&
       !/^```|^#{1,4}\s/.test(lines[i]) &&
-      !listItem.test(lines[i]) &&
+      !LIST_ITEM.test(lines[i]) &&
       !(lines[i].includes('|') && i + 1 < lines.length && isTableSep(lines[i + 1]))
     ) {
       para.push(lines[i++])

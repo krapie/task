@@ -121,11 +121,39 @@ const chartTurn = (): AssistantTurn => ({
     chartCall('c8', { type: 'line', title: 'Refused', x: ['a'], series: [{ name: 'a', values: [1] }] }, 'error: a line chart takes 2 to 120 x entries, got 1'),
   ],
 })
+// Lists as the agent writes them: sub-items by 2, 3 or 4 spaces, blank lines between numbers, a wrapped line, tasks.
+const nestedLists = [
+  '### 이번 주 요약 (mock)',
+  '',
+  '- **수면**: 평균 7시간 10분',
+  '  - 가장 짧은 밤은 11-19의 6.1시간으로, 평소보다 한 시간 가까이 적었습니다. 늦게 잠든 것이 원인으로 보입니다.',
+  '  - 11-24는 기록이 없습니다.',
+  '- **운동**: 4회',
+  '    - 러닝 2회',
+  '        - 5.2 km, 31분',
+  '    - 근력 2회',
+  '- 할 일 15개 중 12개 완료',
+  '',
+  '1. **식비** 612,400 KRW',
+  '   - 외식 400,000',
+  '   - 장보기 212,400',
+  '',
+  '2. **쇼핑** 455,900 KRW',
+  '',
+  '   - 옷 300,000',
+  '3. **교통** 184,000 KRW',
+  '   지난달보다 적습니다 (an indented line that continues the item).',
+  '',
+  '- [ ] Book a checkup',
+  '  - [x] Find a clinic',
+  '',
+  'A plain paragraph after the lists.',
+].join('\n')
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3600_000).toISOString()
 const convs: MockConv[] = [
   { id: '00000000-0000-4000-8000-000000000001', profile: 'personal', title: 'How much did I spend in October?', folder: 'money', created_at: hoursAgo(30), updated_at: hoursAgo(30), turns: [mockTurn('s1', 'How much did I spend in October?', 'In October you spent about ₩1,240,000 (mock numbers), mostly food and transport.')] },
   { id: '00000000-0000-4000-8000-000000000002', profile: 'assistant', title: 'Any unread mail that needs a reply?', folder: 'mail', created_at: hoursAgo(5), updated_at: hoursAgo(5), turns: [mockTurn('s2', 'Any unread mail that needs a reply?', 'Two unread mails need a reply: the dentist (confirm Friday) and the landlord (lease question).'), toolTurn(), retryTurn()] },
-  { id: '00000000-0000-4000-8000-000000000003', profile: 'personal', title: 'Summarize my week', folder: 'summaries', created_at: hoursAgo(70), updated_at: hoursAgo(70), turns: [mockTurn('s3', 'Summarize my week', 'Four workouts, 7h 10m of sleep on average, and 12 of 15 tasks done (mock numbers).')] },
+  { id: '00000000-0000-4000-8000-000000000003', profile: 'personal', title: 'Summarize my week', folder: 'summaries', created_at: hoursAgo(70), updated_at: hoursAgo(70), turns: [mockTurn('s3', 'Summarize my week', 'Four workouts, 7h 10m of sleep on average, and 12 of 15 tasks done (mock numbers).'), mockTurn('s3b', 'Break it down.', nestedLists)] },
   { id: '00000000-0000-4000-8000-000000000004', profile: 'personal', title: 'Show my sleep, exercise and spending as charts', folder: 'health', created_at: hoursAgo(90), updated_at: hoursAgo(90), turns: [chartTurn()] },
 ]
 // Scheduled reservations (the Integrations list and the proposal card's approval).
