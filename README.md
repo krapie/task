@@ -86,7 +86,7 @@ Keyboard (desktop, not while typing): `g` then `o` / `t` / `c` / `i` / `l` / `a`
 
 - The Postgres pool keeps idle connections for 30 min (TCP keepalive every 30 s) and has an `error` listener. The UI polls in bursts every ~5 min; with the default 10 s idle timeout every burst opened new connections (`pg.connect` 90-300 ms against 1-6 ms of query).
 - `GET /api/news` is stale-while-revalidate: the 5-min cache is served at once, an expired one refreshes in the background (5 s timeout, one fetch at a time, 60 s pause after a failure or an empty feed), and the first fetch runs at startup. The feed host takes about 1.1 s, which a request used to wait for.
-- `public/sw-v2.js` (cache `task-v3`): hashed `/assets/*` are cache-first; page loads are network-first with a 3 s fallback to the cached shell; API calls and cross-origin requests are never touched. nginx serves `sw*.js` with `no-cache`.
+- `public/sw-v2.js` (cache `task-v3`): hashed `/assets/*` are cache-first; page loads are stale-while-revalidate (the cached shell at once, refreshed in the background; network with a 3 s fallback only when nothing is cached yet); API calls and cross-origin requests are never touched. nginx serves `sw*.js` with `no-cache`.
 
 ## Staging (mock data)
 

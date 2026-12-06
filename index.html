@@ -22,7 +22,13 @@
     <title>Task</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" />
+    <!-- Fonts never block the first paint: the page shows in the fallback font, then swaps (display=swap). -->
+    <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" />
+    <link rel="stylesheet" media="print" onload="this.media='all'" href="https://rsms.me/inter/inter.css" />
+    <noscript>
+      <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" />
+      <link rel="stylesheet" href="https://rsms.me/inter/inter.css" />
+    </noscript>
     <script>
       // Paint the right theme before the bundle loads (same rule as getInitialTheme in App.tsx).
       try {

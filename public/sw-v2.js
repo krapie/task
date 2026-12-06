@@ -41,9 +41,10 @@ self.addEventListener('notificationclick', e => {
   )
 })
 
-// Same-origin GETs only. Hashed /assets/* never change: cache-first. Page loads: network first, but
-// after 3 s fall back to the cached shell so a slow connection shows the app (or its boot screen), not a blank page.
+// Same-origin GETs only. Hashed /assets/* never change: cache-first. Page loads: stale-while-revalidate (the cached
+// shell at once, refreshed in the background); with no cached shell yet, network first and after 3 s the fallback.
 const NAV_TIMEOUT_MS = 3000
+let lastReload = 0
 
 function withTimeout(p, ms) {
   return Promise.race([p, new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), ms))])
@@ -61,6 +62,11 @@ self.addEventListener('fetch', e => {
         if (res.ok) {
           const clone = res.clone()
           caches.open(CACHE).then(c => c.put(req, clone))
+        } else if (e.clientId && Date.now() - lastReload > 10000) {
+          // A stale shell asked for a chunk that a newer deploy removed. The background refresh has stored the
+          // new shell by now, so one reload brings the page and its assets back in step.
+          lastReload = Date.now()
+          self.clients.get(e.clientId).then(c => c && c.navigate(c.url)).catch(() => {})
         }
         return res
       }))
@@ -69,15 +75,26 @@ self.addEventListener('fetch', e => {
   }
 
   if (req.mode === 'navigate') {
+    // Stale-while-revalidate: the shell is a 1.6 KB file that points at hashed assets, so a cached copy is
+    // shown at once and refreshed in the background (a new deploy appears on the next visit). Waiting for the
+    // network first cost a full round trip to a far Cloudflare colo on every open (0.6-0.9 s on a phone).
+    // Only a real HTML page is stored as the shell; the put is part of the promise so waitUntil covers it.
     const network = fetch(req).then(res => {
-      if (res.ok) {
+      if (res.ok && !res.redirected && (res.headers.get('content-type') || '').includes('text/html')) {
         const clone = res.clone()
-        caches.open(CACHE).then(c => c.put('/index.html', clone))
+        return caches.open(CACHE).then(c => c.put('/index.html', clone)).then(() => res)
       }
       return res
     })
     e.respondWith(
-      withTimeout(network, NAV_TIMEOUT_MS).catch(() => caches.match('/index.html').then(hit => hit || network))
+      caches.match('/index.html').then(hit => {
+        if (hit) {
+          e.waitUntil(network.catch(() => {}))
+          return hit
+        }
+        // Nothing cached yet (first visit): network, falling back after 3 s as before.
+        return withTimeout(network, NAV_TIMEOUT_MS).catch(() => network)
+      })
     )
   }
 })

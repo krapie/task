@@ -1,4 +1,4 @@
-@import url("https://rsms.me/inter/inter.css");
+/* Inter (rsms.me) and Google Fonts load from non-blocking <link> tags in index.html. */
 
 /* Semantic colors are tuned for light backgrounds in the shared tokens; lift them on dark. */
 @media (prefers-color-scheme: dark) {
