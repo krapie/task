@@ -4363,6 +4363,7 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, [tabindex]
 .as-tool-history summary { cursor: pointer; }
 .as-tool-history ol { margin: var(--kp-space-1) 0 0; padding-left: var(--kp-space-4); }
 .as-tool-time { font-family: var(--kp-font-mono); margin-right: var(--kp-space-1); }
+.as-page { overflow-wrap: anywhere; }
 .as-resline { display: flex; align-items: center; gap: var(--kp-space-2); width: 100%; padding: var(--kp-space-2) var(--kp-space-3); background: none; border: 0; border-bottom: 1px solid var(--kp-border); color: var(--kp-fg-2); font: inherit; font-size: 12px; text-align: left; cursor: pointer; flex-shrink: 0; }
 .as-resline:hover { background: var(--kp-hover-bg); color: var(--kp-fg); }
 .as-resline-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }

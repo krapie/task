@@ -11,7 +11,7 @@ import { startMetricsServer, telemetry, withSpan } from './telemetry.js'
 import { poolOptions, warmPool } from './pool.js'
 import { noteAccess, NOTE_EDIT_AUDIT_WINDOW_MINUTES } from './notes-access.js'
 import { occursOn } from './recurrence.js'
-import { ACTIVE as RESERVATION_ACTIVE, FINISHED as RESERVATION_FINISHED, STATES as RESERVATION_STATES, canMove, jobFromInput, pushFor, kstDate, seriesPlan, seriesPush } from './reservations.js'
+import { ACTIVE as RESERVATION_ACTIVE, FINISHED as RESERVATION_FINISHED, STATES as RESERVATION_STATES, canMove, jobFromInput, sameBooking, PRESSED_ON_CANCEL, pushFor, kstDate, seriesPlan, seriesPush } from './reservations.js'
 import { AGENT_LOGIN_STATUSES, SEED_SITES, allowedDomains, duplicateOf, siteChanges, siteFromInput, tooManyDomains } from './browser-sites.js'
 import { browserSession } from './browser-session.js'
 
@@ -115,6 +115,7 @@ async function initReservations() {
     );
     CREATE INDEX IF NOT EXISTS reservation_jobs_state ON reservation_jobs (state, fire_at);
     ALTER TABLE reservation_jobs ADD COLUMN IF NOT EXISTS series_id TEXT;
+    ALTER TABLE reservation_jobs ADD COLUMN IF NOT EXISTS options JSONB NOT NULL DEFAULT '{}';
     CREATE TABLE IF NOT EXISTS reservation_series (
       id TEXT PRIMARY KEY,
       shop_name TEXT NOT NULL,
@@ -2099,7 +2100,7 @@ app.post('/internal/assistant/browser-sites/:id/login-status', operatorAuth, asy
 // The owner's approval is the passkey session that creates the job (the card in the Assistant tab). The job may only confirm a
 // reservation that costs nothing, on Catch Table, for the shop, day, party and slots written here (reservations.js, and the
 // operator's reservation_confirm checks the page against them). Cancel ends it at once.
-const jobView = r => ({ series_id: r.series_id ?? null, id: r.id, shop_name: r.shop_name, shop_url: r.shop_url, party: r.party, slots: r.slots, open_time: r.open_time, date: r.date, mode: r.mode, fire_at: r.fire_at, state: r.state, result: r.result, attempts: r.attempts, created_by: r.created_by, created_at: r.created_at })
+const jobView = r => ({ series_id: r.series_id ?? null, id: r.id, shop_name: r.shop_name, shop_url: r.shop_url, party: r.party, slots: r.slots, open_time: r.open_time, date: r.date, mode: r.mode, options: r.options ?? {}, fire_at: r.fire_at, state: r.state, result: r.result, attempts: r.attempts, created_by: r.created_by, created_at: r.created_at })
 
 app.get('/api/assistant/reservations', stepUpAuth, async (_req, res) => {
   const { rows } = await pool.query('SELECT * FROM reservation_jobs ORDER BY fire_at DESC LIMIT 30')
@@ -2123,18 +2124,26 @@ app.post('/api/assistant/reservations', stepUpAuth, async (req, res) => {
   try { j = jobFromInput(req.body, allowedDomains((await listSites()).filter(s => s.enabled))) } catch (err) { return badSite(res, err) }
   const act = (await pool.query('SELECT shop_url, date FROM reservation_jobs WHERE state = ANY($1)', [RESERVATION_ACTIVE])).rows
   if (act.length >= 5) return res.status(400).json({ error: 'at most 5 reservations waiting at once' })
-  if (act.some(a => a.shop_url === j.shop_url && a.date === j.date)) return res.status(409).json({ error: 'that shop is already scheduled for that day' })
+  if (act.some(a => sameBooking(a, j))) return res.status(409).json({ error: 'that shop is already scheduled (Naver: one waiting job per shop)' })
   const id = randomUUID()
-  await pool.query('INSERT INTO reservation_jobs (id, shop_name, shop_url, party, slots, open_time, date, fire_at, mode, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)', [id, j.shop_name, j.shop_url, j.party, j.slots, j.open_time, j.date, j.fire_at, j.mode, req.user.username])
+  await pool.query('INSERT INTO reservation_jobs (id, shop_name, shop_url, party, slots, open_time, date, fire_at, mode, created_by, options) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)', [id, j.shop_name, j.shop_url, j.party, j.slots, j.open_time, j.date, j.fire_at, j.mode, req.user.username, JSON.stringify(j.options ?? {})])
   await audit(`assistant_reservation_add:${id}`, req)
   res.status(201).json({ reservation: jobView((await pool.query('SELECT * FROM reservation_jobs WHERE id = $1', [id])).rows[0]) })
 })
 
 app.delete('/api/assistant/reservations/:id', stepUpAuth, async (req, res) => {
-  const { rowCount } = await pool.query(`UPDATE reservation_jobs SET state = 'cancelled', result = result || '{"detail":"cancelled by the owner"}'::jsonb WHERE id = $1 AND state = ANY($2)`, [req.params.id, RESERVATION_ACTIVE])
-  if (!rowCount) return res.status(409).json({ error: 'not found or already finished' })
+  // One statement: a Naver run that has recorded its booking click may have paid, so it is never shown as cancelled.
+  const pressed = `(options ? 'max_amount_krw' AND attempts @> '[{"kind":"gate"}]'::jsonb)`
+  const row = (await pool.query(
+    `UPDATE reservation_jobs SET state = CASE WHEN ${pressed} THEN 'needs_owner' ELSE 'cancelled' END,
+       result = result || jsonb_build_object('detail', CASE WHEN ${pressed} THEN $3::text ELSE 'cancelled by the owner' END)
+     WHERE id = $1 AND state = ANY($2) RETURNING *`,
+    [req.params.id, RESERVATION_ACTIVE, PRESSED_ON_CANCEL],
+  )).rows[0]
+  if (!row) return res.status(409).json({ error: 'not found or already finished' })
   await audit(`assistant_reservation_cancel:${req.params.id}`, req)
-  res.json({ ok: true })
+  if (row.state === 'needs_owner') sendPushToAll({ ...pushFor(row, 'needs_owner'), tag: 'reservation', url: '/#/assistant' }).catch(err => console.error(`reservation push: ${err.message}`))
+  res.json({ ok: true, state: row.state })
 })
 
 // For the operator: the jobs still to run, one job, and the state changes it reports (task-api sends the owner's push when one ends).
@@ -2158,9 +2167,11 @@ app.post('/internal/assistant/reservations/:id/state', operatorAuth, async (req,
   const patch = result && typeof result === 'object' && JSON.stringify(result).length < 4000 ? result : {}
   const row = attempt && typeof attempt === 'object' && JSON.stringify(attempt).length < 2000 ? { at: new Date().toISOString(), ...attempt } : null
   const upd = (await pool.query(
-    `UPDATE reservation_jobs SET state = $2, result = result || $3::jsonb, attempts = CASE WHEN $4::jsonb IS NULL THEN attempts ELSE (attempts || $4::jsonb) END WHERE id = $1 RETURNING *`,
-    [cur.id, state, JSON.stringify(patch), row ? JSON.stringify([row]) : null],
+    // Only from the state just read: a cancel that arrived in between must not be written over by a heartbeat.
+    `UPDATE reservation_jobs SET state = $2, result = result || $3::jsonb, attempts = CASE WHEN $4::jsonb IS NULL THEN attempts ELSE (attempts || $4::jsonb) END WHERE id = $1 AND state = $5 RETURNING *`,
+    [cur.id, state, JSON.stringify(patch), row ? JSON.stringify([row]) : null, cur.state],
   )).rows[0]
+  if (!upd) return res.status(409).json({ error: 'the job changed in between: read it again' })
   await audit(`assistant_reservation_${state}:${cur.id}`, req)
   if (state !== cur.state && RESERVATION_FINISHED.includes(state)) {
     const msg = pushFor(upd, state)

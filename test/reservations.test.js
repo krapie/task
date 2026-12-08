@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { canMove, jobFromInput, kstDate, pushFor, seriesPlan, seriesPush } from '../server/reservations.js'
+import { canMove, jobFromInput, kstDate, pushFor, sameBooking, seriesPlan, seriesPush } from '../server/reservations.js'
 
 const DOMAINS = ['catchtable.co.kr', 'catchtable.net', 'naver.com']
 const base = { shop_name: '고디바 롯데월드몰점', shop_url: 'https://app.catchtable.co.kr/ct/shop/godiva_lotteworldmall', party: 1, slots: ['10:30', '16:30', '12:30'], open_time: '09:00' }
@@ -21,7 +21,7 @@ test('a job: slots are tried latest first, the day defaults to the next opening,
 test('only a listed Catch Table address, a small party, real times', () => {
   const now = at('2026-11-18T23:00:00Z')
   assert.throws(() => jobFromInput({ ...base, shop_url: 'http://app.catchtable.co.kr/x' }, DOMAINS, now), /https/)
-  assert.throws(() => jobFromInput({ ...base, shop_url: 'https://www.naver.com/' }, DOMAINS, now), /Catch Table only/)
+  assert.throws(() => jobFromInput({ ...base, shop_url: 'https://www.naver.com/' }, DOMAINS, now), /Catch Table and Naver/)
   assert.throws(() => jobFromInput({ ...base, shop_url: 'https://app.catchtable.co.kr/x' }, ['naver.com'], now), /site list/)
   assert.throws(() => jobFromInput({ ...base, shop_url: 'https://catchtable.co.kr.evil.example/x' }, DOMAINS, now), /site list/)
   assert.throws(() => jobFromInput({ ...base, party: 0 }, DOMAINS, now), /party/)
@@ -75,4 +75,48 @@ test('seriesPush words the end of a series', () => {
   assert.match(seriesPush(s, 'ended').body, /2026-12-08/)
   assert.equal(seriesPush(s, 'paused', 'that site is not in the browser\'s site list').body, 'that site is not in the browser\'s site list')
   assert.equal(seriesPush(s, 'whatever'), null)
+})
+
+const ITEM = 'https://m.booking.naver.com/booking/13/bizes/1523139/items/7531097'
+const naver = { shop_name: '노오 룸', shop_url: ITEM, open_time: '21:00', product: '시그니처 이미지 컨설팅', max_amount_krw: 550_000 }
+const NOW = at('2026-12-08T10:00:00Z')
+
+test('a Naver job: the day is the opening day, the amount and the product are on the card', () => {
+  const j = jobFromInput({ ...naver, fallback_urls: ['https://m.booking.naver.com/booking/13/bizes/1523139/items/7575706'] }, DOMAINS, NOW)
+  assert.equal(j.date, '2026-12-08')
+  assert.equal(j.fire_at, '2026-12-08T12:00:00.000Z')
+  assert.equal(j.party, 1)
+  assert.deepEqual(j.slots, [])
+  assert.equal(j.options.max_amount_krw, 550_000)
+  assert.equal(j.options.fallback_urls.length, 1)
+  assert.equal(jobFromInput({ ...naver, mode: 'live_force' }, DOMAINS, NOW).mode, 'live')
+})
+
+test('a Naver job is refused without a limit, with another shop, or off the item page', () => {
+  const bad = (over, re) => assert.throws(() => jobFromInput({ ...naver, ...over }, DOMAINS, NOW), re)
+  bad({ max_amount_krw: undefined }, /max_amount_krw/)
+  bad({ max_amount_krw: 2_000_000 }, /max_amount_krw/)
+  bad({ max_amount_krw: '550000' }, /max_amount_krw/)
+  bad({ product: '' }, /product/)
+  bad({ shop_url: 'https://m.booking.naver.com/booking/13/bizes/1523139' }, /item page/)
+  bad({ shop_url: 'https://map.naver.com/p/entry/place/1' }, /Catch Table and Naver/)
+  bad({ fallback_urls: ['https://m.booking.naver.com/booking/13/bizes/999/items/1'] }, /same shop/)
+  bad({ date: '2027-01-30' }, /14 days/)
+  bad({ from_date: '2027-02-01', to_date: '2027-01-01' }, /before/)
+})
+
+test('a run that hands over to the owner ends the job and says so', () => {
+  assert.ok(canMove('running', 'needs_owner'))
+  assert.match(pushFor({ shop_name: '노오 룸', result: { detail: 'pay yourself' } }, 'needs_owner').title, /마무리/)
+})
+
+test('one waiting Naver job per shop; the push names the booked day; one person', () => {
+  const a = { shop_url: ITEM, date: '2026-12-08' }
+  assert.ok(sameBooking(a, { shop_url: `${ITEM}?theme=place`, date: '2026-12-08' }))
+  assert.ok(sameBooking(a, { shop_url: 'https://m.booking.naver.com/booking/13/bizes/1523139/items/7575706', date: '2026-12-08' }))
+  assert.ok(sameBooking(a, { shop_url: ITEM, date: '2026-12-09' }))
+  assert.ok(!sameBooking(a, { shop_url: ITEM.replace('1523139', '999'), date: '2026-12-08' }))
+  assert.ok(!sameBooking({ shop_url: base.shop_url, date: '2026-12-08' }, { shop_url: base.shop_url, date: '2026-12-09' }))
+  assert.throws(() => jobFromInput({ ...naver, party: 2 }, DOMAINS, NOW), /one person/)
+  assert.match(pushFor({ shop_name: '노오 룸', date: '2026-12-08', party: 1, options: { max_amount_krw: 1 }, result: { date: '2027-01-08', time: '18:00' } }, 'succeeded').body, /^2027-01-08 18:00/)
 })

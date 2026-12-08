@@ -165,6 +165,9 @@ const reservations: ReservationJob[] = [
   // yesterday's run, to show what the history looks like
   { id: 'rv-seed-1', shop_name: '고디바 롯데월드몰점', shop_url: 'https://app.catchtable.co.kr/ct/shop/godiva_lotteworldmall', party: 1, slots: ['16:30', '15:30', '14:30', '12:30', '11:30', '10:30'], open_time: '09:00', date: '2026-11-17', mode: 'live', fire_at: hAgo(30), state: 'succeeded', result: { time: '15:30', booking_number: '1411125955', detail: 'booked', conversation_id: '00000000-0000-4000-8000-000000000002' },
     attempts: [{ at: hAgo(30.5), kind: 'preflight', note: 'sign-in: signed_in' }, { at: hAgo(30.02), kind: 'prepare' }, { at: hAgo(30), kind: 'open', note: 'looked 3 times, 4100 ms' }, { at: hAgo(29.99), kind: 'refused', note: '16:30 is not shown on the page' }, { at: hAgo(29.98), kind: 'gate', note: '15:30 for 1' }], created_at: hAgo(40) },
+  // a Naver run that handed the form to the owner
+  { id: 'rv-seed-2', shop_name: '노오 룸', shop_url: 'https://m.booking.naver.com/booking/13/bizes/1523139/items/7531097', party: 1, slots: [], open_time: '21:00', date: '2026-12-08', mode: 'live', options: { product: '시그니처 이미지 컨설팅 ( 이론+실습 )', max_amount_krw: 550000 }, fire_at: hAgo(3), state: 'needs_owner', result: { detail: 'the final button was pressed: finish the Npay payment yourself, then check Naver 예약 내역' },
+    attempts: [{ at: hAgo(3), kind: 'open', note: 'started 40 ms after the opening' }, { at: hAgo(2.99), kind: 'queue_join' }, { at: hAgo(2.8), kind: 'queue_enter' }, { at: hAgo(2.79), kind: 'picked', note: '2027-01-08 18:00' }, { at: hAgo(2.78), kind: 'form' }, { at: hAgo(2.77), kind: 'gate', note: '2027-01-08 18:00 550000 KRW' }], created_at: hAgo(5) },
 ]
 const kstDay = (d: Date) => new Date(d.getTime() + 9 * 3600_000).toISOString().slice(0, 10)
 
@@ -215,6 +218,12 @@ function assistantChat({ request }: { request: Request }) {
             send({ type: 'tool_result', id: 'l2', error: false, output: JSON.stringify({ site: site.label, sign_in: 'signed_in' }) })
             send({ type: 'text', text: 'You are signed in to Catch Table; I recorded it.' })
           } else send({ type: 'text', text: 'Okay, I did not continue with Catch Table.' })
+        } else if (profile === 'assistant' && /네이버|naver|노오/i.test(question)) {
+          const prop = { status: 'proposed', shop_name: '노오 룸', shop_url: 'https://m.booking.naver.com/booking/13/bizes/1523139/items/7531097', party: 1, slots: [], open_time: '21:00', mode: 'live', product: '시그니처 이미지 컨설팅 ( 이론+실습 )', max_amount_krw: 550000, fallback_urls: ['https://m.booking.naver.com/booking/13/bizes/1523139/items/7575706'] }
+          send({ type: 'tool', id: 'rn1', name: 'propose_reservation', input: prop })
+          await sleep(300)
+          send({ type: 'tool_result', id: 'rn1', error: false, output: JSON.stringify(prop) })
+          send({ type: 'text', text: '카드를 승인하면 21:00에 시도합니다. 결제 비밀번호는 직접 입력해 주세요.' })
         } else if (profile === 'assistant' && /when it opens|schedule.*reserv|예약 오픈|오픈.*예약|godiva|고디바/i.test(question)) {
           send({ type: 'text', text: '고디바 롯데월드몰점은 매일 오전 9:00에 당일 예약이 열립니다. 늦은 시간부터 시도하는 예약을 제안합니다.' })
           const prop = { status: 'proposed', shop_name: '고디바 롯데월드몰점', shop_url: 'https://app.catchtable.co.kr/ct/shop/godiva_lotteworldmall', party: 1, slots: ['16:30', '15:30', '14:30', '12:30', '11:30', '10:30'], open_time: '09:00', mode: 'live', note: 'Waiting for the owner to approve the card.' }
@@ -491,10 +500,10 @@ export const handlers: HttpHandler[] = [
   http.post('/api/assistant/chat/stop', async () => ok({ stopped: true })),
   http.get('/api/assistant/reservations', async () => ok({ reservations })),
   http.post('/api/assistant/reservations', async ({ request }) => {
-    const b = (await request.json()) as { shop_name: string; shop_url: string; party: number; slots: string[]; open_time: string; date?: string; mode?: 'live' | 'dry_run' }
+    const b = (await request.json()) as { shop_name: string; shop_url: string; party: number; slots: string[]; open_time: string; date?: string; mode?: 'live' | 'dry_run'; max_amount_krw?: number; product?: string }
     if (reservations.some((r) => ['scheduled', 'preparing', 'running'].includes(r.state) && r.shop_url === b.shop_url)) return HttpResponse.json({ error: 'that shop is already scheduled for that day' }, { status: 409 })
     const date = b.date ?? kstDay(new Date(Date.now() + 86_400_000))
-    const j: ReservationJob = { id: `rv-${uid()}`, shop_name: b.shop_name, shop_url: b.shop_url, party: b.party, slots: [...b.slots].sort().reverse(), open_time: b.open_time, date, mode: b.mode ?? 'live', fire_at: new Date(`${date}T${b.open_time}:00+09:00`).toISOString(), state: 'scheduled', result: {}, attempts: [], created_at: new Date().toISOString() }
+    const j: ReservationJob = { id: `rv-${uid()}`, shop_name: b.shop_name, shop_url: b.shop_url, party: b.party, slots: [...b.slots].sort().reverse(), open_time: b.open_time, date, mode: b.mode ?? 'live', ...(b.max_amount_krw === undefined ? {} : { options: { max_amount_krw: b.max_amount_krw, product: b.product } }), fire_at: new Date(`${date}T${b.open_time}:00+09:00`).toISOString(), state: 'scheduled', result: {}, attempts: [], created_at: new Date().toISOString() }
     reservations.unshift(j)
     return HttpResponse.json({ reservation: j }, { status: 201 })
   }),

@@ -17,8 +17,25 @@ export const RESERVATION_STATE: Record<ReservationJob['state'], string> = {
   cancelled: 'Cancelled',
   expired: 'Missed',
   dry_run_done: 'Dry run finished',
+  needs_owner: 'Finish it yourself',
 }
+// What one job asks for, in a line.
+function reservationTerms(j: ReservationJob): string {
+  const o = j.options ?? {}
+  if (o.max_amount_krw === undefined) return `${j.party} ${j.party === 1 ? 'person' : 'people'} · ${j.slots.join(' → ')}`
+  return ['Naver', `up to ${o.max_amount_krw.toLocaleString('en-US')} KRW`, o.product, j.slots.join(', ')].filter(Boolean).join(' · ')
+}
+
 const ATTEMPT_LABEL: Record<string, string> = {
+  queue_join: 'Joined the queue',
+  queue_wait: 'Waiting in the queue',
+  queue_enter: 'Entered from the queue',
+  picked: 'Picked',
+  form: 'Form',
+  after_final: 'After the final button',
+  open_error: 'Page error',
+  click_error: 'Click error',
+  page: 'Page',
   preflight: 'Sign-in check before the opening',
   recover: 'Browser restarted and timed before the opening',
   fast: 'Fast path (no model)',
@@ -72,7 +89,7 @@ export function ScheduleView({ onOpenChat }: { onOpenChat: (id: string) => void 
   const [note, setNote] = useState<string | null>(null)
   return (
     <div className="as-tool-body">
-      <p className="as-meta">Scheduled by the assistant and approved by you. At the opening time the assistant takes the browser over (your input pauses), tries the slots from the latest, and confirms only a reservation that costs nothing. Ask it to reserve a shop when it opens.</p>
+      <p className="as-meta">Scheduled by the assistant and approved by you. At the opening time the assistant takes the browser over (your input pauses). Catch Table: it tries the slots from the latest and confirms only a free reservation. Naver: it takes the earliest day and pays no more than the amount you approved. Ask it to reserve a shop when it opens.</p>
       <ul className="br-site-list as-tool-list">
         {(jobs ?? []).length === 0 && <li className="as-meta">{jobs === null ? 'Loading…' : 'Nothing scheduled.'}</li>}
         {(jobs ?? []).map(j => {
@@ -81,8 +98,8 @@ export function ScheduleView({ onOpenChat }: { onOpenChat: (id: string) => void 
             <li key={j.id}>
               <div className="br-site-main">
                 <span className="br-site-name">{j.shop_name}{j.mode === 'dry_run' ? ' · dry run' : j.mode === 'live_force' ? ' · must go' : ''}</span>
-                <span className="as-meta br-site-domains">{j.date} {j.open_time} · {j.party} {j.party === 1 ? 'person' : 'people'} · {j.slots.join(' → ')}</span>
-                <span className={`as-meta br-site-state${j.state === 'failed' || j.state === 'expired' ? ' br-site-state-warn' : ''}`}>{RESERVATION_STATE[j.state]}{j.result?.time ? ` · ${j.result.time}` : ''}{j.result?.booking_number ? ` · No. ${j.result.booking_number}` : ''}{j.result?.detail && !active ? ` · ${j.result.detail}` : ''}</span>
+                <span className="as-meta br-site-domains">{j.date} {j.open_time} · {reservationTerms(j)}</span>
+                <span className={`as-meta br-site-state${j.state === 'failed' || j.state === 'expired' || j.state === 'needs_owner' ? ' br-site-state-warn' : ''}`}>{RESERVATION_STATE[j.state]}{j.result?.date ? ` · ${j.result.date}` : ''}{j.result?.time ? ` · ${j.result.time}` : ''}{j.result?.booking_number ? ` · No. ${j.result.booking_number}` : ''}{j.result?.detail && !active ? ` · ${j.result.detail}` : ''}</span>
                 {(j.attempts?.length ?? 0) > 0 && (
                   <details className="as-tool-history">
                     <summary className="as-meta">History ({j.attempts.length})</summary>
