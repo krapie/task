@@ -29,15 +29,21 @@ export function RetroView() {
       .then(all => {
         setPeriods(all)
         const hasContent = all.some(p => p.kind === 'retro' && p.year === lookBack) || reviewGroups(all, lookBack).length > 0
-        if (!hasContent) setYear(thisYear)
+        // Leave a year picked while loading alone.
+        if (!hasContent) setYear(y => (y === lookBack ? thisYear : y))
       })
       .catch(e => { notifyError(e); setPeriods([]) })
   }, [lookBack, thisYear])
 
-  const years = useMemo(
-    () => Array.from(new Set([...(periods ?? []).filter(p => p.kind === 'retro').map(p => p.year as number), year, thisYear])).sort((a, b) => a - b),
-    [periods, year, thisYear],
-  )
+  // A tab for every year with a retro, every past year with something to review, the open year and this one.
+  const years = useMemo(() => {
+    const all = periods ?? []
+    const listed = all
+      .map(p => p.year)
+      .filter((y): y is number => y != null)
+      .filter(y => all.some(p => p.kind === 'retro' && p.year === y) || (y <= thisYear && reviewGroups(all, y).length > 0))
+    return Array.from(new Set([...listed, year, thisYear])).sort((a, b) => a - b)
+  }, [periods, year, thisYear])
   const period = periods?.find(p => p.kind === 'retro' && p.year === year)
 
   const tab = picked ?? (periods && reviewGroups(periods, year).length === 0 ? 'kpt' : 'review')

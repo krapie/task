@@ -422,6 +422,8 @@ export const handlers: HttpHandler[] = [
   http.post('/api/goals/periods/general', async () => ok(db.goals[1])),
   http.post('/api/goals/periods', async ({ request }) => {
     const b = (await request.json()) as { year: number; half: 1 | 2 | null; kind?: 'retro' }
+    const existing = b.kind === 'retro' ? db.goals.find((x) => x.kind === 'retro' && x.year === b.year) : undefined
+    if (existing) return ok(existing)
     const p = { id: `gp-${uid()}`, kind: b.kind ?? (b.half ? 'half' : 'year'), year: b.year, half: b.half ?? null, categories: [] } as (typeof db.goals)[number]
     if (p.kind === 'retro') p.categories = ['Keep', 'Problem', 'Try', 'Action Items'].map((name, i) => ({ id: `gc-${uid()}`, period_id: p.id, name, position: i + 1, items: [] }))
     db.goals.push(p)

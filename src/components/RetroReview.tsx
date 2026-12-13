@@ -86,12 +86,12 @@ function ReviewRow({ entry: { item, half }, onChange }: { entry: ReviewEntry; on
   return (
     <div className={`goal-item${item.completed ? ' goal-item-done' : ''}${item.crossed_out ? ' goal-item-crossed' : ''}`}>
       <label className="goal-item-check">
-        {/* Checking a struck-through item also removes the strike. */}
+        {/* Same as the Goals tab: checking leaves a strike as it is, so a mis-click loses nothing. */}
         <input
           type="checkbox"
           aria-label={item.text}
           checked={item.completed}
-          onChange={() => { void save(item.completed ? { completed: false } : { completed: true, crossed_out: false }) }}
+          onChange={() => { void save({ completed: !item.completed }) }}
         />
         <span className="goal-check-box" />
       </label>
