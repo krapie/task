@@ -45,6 +45,26 @@ function buildYearRollup(
   return { byName, extras }
 }
 
+// Up / down for the entries of one category (Goals and Retro). The screen changes at once; the order saves run one after
+// another, so quick presses cannot land out of order. After a failed save the caller reads the server's order again.
+export function useItemOrder(category: GoalCategory, onChange: (c: GoalCategory) => void, onSaveFailed: () => void) {
+  const saving = useRef(Promise.resolve())
+
+  function swap(from: number, to: number) {
+    const items = [...category.items]
+    ;[items[from], items[to]] = [items[to], items[from]]
+    onChange({ ...category, items })
+    saving.current = saving.current
+      .then(() => api.goals.reorderItems(category.id, items.map(i => i.id)))
+      .catch(e => { notifyError(e); onSaveFailed() })
+  }
+
+  return (index: number) => ({
+    up: index > 0 ? () => swap(index, index - 1) : undefined,
+    down: index < category.items.length - 1 ? () => swap(index, index + 1) : undefined,
+  })
+}
+
 interface GoalViewProps {
   isAuth: boolean
 }
@@ -131,6 +151,11 @@ export function GoalView({ isAuth }: GoalViewProps) {
     setPeriods(prev => prev.map(p => p.id === updated.id ? updated : p))
   }
 
+  // After a failed order save the screen may no longer match the server: read it again.
+  function reload() {
+    api.goals.getAll().then(setPeriods).catch(notifyError)
+  }
+
   function renderScopedBody(period: GoalPeriod | null, label: string, onInit: () => void) {
     if (loading) return <div className="goal-empty"><Loading /></div>
     if (!period) {
@@ -140,7 +165,7 @@ export function GoalView({ isAuth }: GoalViewProps) {
         </div>
       )
     }
-    return <PeriodContent period={period} onUpdate={updatePeriod} />
+    return <PeriodContent period={period} onUpdate={updatePeriod} onSaveFailed={reload} />
   }
 
   function renderYearBody() {
@@ -157,6 +182,7 @@ export function GoalView({ isAuth }: GoalViewProps) {
       <PeriodContent
         period={yearPeriod}
         onUpdate={updatePeriod}
+        onSaveFailed={reload}
         rollupByName={rollup.byName}
         readOnlyExtras={rollup.extras}
       />
@@ -223,7 +249,7 @@ export function GoalView({ isAuth }: GoalViewProps) {
               {loading || !generalPeriod ? (
                 <div className="goal-empty"><Loading /></div>
               ) : (
-                <PeriodContent period={generalPeriod} onUpdate={updatePeriod} />
+                <PeriodContent period={generalPeriod} onUpdate={updatePeriod} onSaveFailed={reload} />
               )}
             </div>
           </div>
@@ -264,13 +290,14 @@ export function GoalView({ isAuth }: GoalViewProps) {
 interface PeriodContentProps {
   period: GoalPeriod
   onUpdate: (p: GoalPeriod) => void
+  onSaveFailed: () => void
   // Year column only: read-only half-year items merged in by category name,
   // plus half-only categories rendered after the editable ones.
   rollupByName?: Map<string, RollupItem[]>
   readOnlyExtras?: { name: string; items: RollupItem[] }[]
 }
 
-function PeriodContent({ period, onUpdate, rollupByName, readOnlyExtras }: PeriodContentProps) {
+function PeriodContent({ period, onUpdate, onSaveFailed, rollupByName, readOnlyExtras }: PeriodContentProps) {
   const [addingCategory, setAddingCategory] = useState(false)
   const [newCatName, setNewCatName] = useState('')
   const catInputRef = useRef<HTMLInputElement>(null)
@@ -308,6 +335,7 @@ function PeriodContent({ period, onUpdate, rollupByName, readOnlyExtras }: Perio
           key={cat.id}
           category={cat}
           onUpdate={updateCategory}
+          onSaveFailed={onSaveFailed}
           onDelete={() => handleDeleteCategory(cat.id)}
           rollupItems={rollupByName?.get(normName(cat.name))}
         />
@@ -319,6 +347,7 @@ function PeriodContent({ period, onUpdate, rollupByName, readOnlyExtras }: Perio
           readOnly
           category={{ id: `ro-${ex.name}`, period_id: period.id, name: ex.name, position: 0, items: [] }}
           onUpdate={() => {}}
+          onSaveFailed={onSaveFailed}
           onDelete={() => {}}
           rollupItems={ex.items}
         />
@@ -349,6 +378,7 @@ function PeriodContent({ period, onUpdate, rollupByName, readOnlyExtras }: Perio
 interface CategoryBlockProps {
   category: GoalCategory
   onUpdate: (c: GoalCategory) => void
+  onSaveFailed: () => void
   onDelete: () => void
   // Read-only half-year items shown under this category in the Year column.
   rollupItems?: RollupItem[]
@@ -356,13 +386,14 @@ interface CategoryBlockProps {
   readOnly?: boolean
 }
 
-function CategoryBlock({ category, onUpdate, onDelete, rollupItems, readOnly }: CategoryBlockProps) {
+function CategoryBlock({ category, onUpdate, onSaveFailed, onDelete, rollupItems, readOnly }: CategoryBlockProps) {
   const [editingName, setEditingName] = useState(false)
   const [nameVal, setNameVal] = useState(category.name)
   const [addingItem, setAddingItem] = useState(false)
   const [newItemText, setNewItemText] = useState('')
   const nameRef = useRef<HTMLInputElement>(null)
   const itemRef = useRef<HTMLInputElement>(null)
+  const moveFor = useItemOrder(category, onUpdate, onSaveFailed)
 
   useEffect(() => { if (editingName) nameRef.current?.focus() }, [editingName])
   useEffect(() => { if (addingItem) itemRef.current?.focus() }, [addingItem])
@@ -426,12 +457,13 @@ function CategoryBlock({ category, onUpdate, onDelete, rollupItems, readOnly }: 
       </div>
 
       <div className="goal-items">
-        {category.items.map(item => (
+        {category.items.map((item, i) => (
           <GoalItemRow
             key={item.id}
             item={item}
             onUpdate={updateItem}
             onDelete={() => handleDeleteItem(item.id)}
+            move={moveFor(i)}
           />
         ))}
 

@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { api } from '../lib/api'
 import { notify, notifyError, promptDialog } from '../lib/notify'
 import type { GoalCategory, GoalItem, GoalPeriod } from '../types'
-import { GoalItemRow } from './GoalView'
+import { GoalItemRow, useItemOrder } from './GoalView'
 import { RetroReview, reviewGroups } from './RetroReview'
 import { Empty, Loading } from './Ui'
 
@@ -138,17 +138,7 @@ export function RetroView() {
 function RetroSection({ name, year, category, onChange, onSaveFailed }: { name: RetroSectionName; year: number; category: GoalCategory; onChange: (c: GoalCategory) => void; onSaveFailed: () => void }) {
   const [adding, setAdding] = useState(false)
   const [text, setText] = useState('')
-  // Order saves run one after another, so quick presses cannot land out of order.
-  const orderSave = useRef(Promise.resolve())
-
-  function move(from: number, to: number) {
-    const items = [...category.items]
-    ;[items[from], items[to]] = [items[to], items[from]]
-    onChange({ ...category, items })
-    orderSave.current = orderSave.current
-      .then(() => api.goals.reorderItems(category.id, items.map(i => i.id)))
-      .catch(err => { notifyError(err); onSaveFailed() })
-  }
+  const moveFor = useItemOrder(category, onChange, onSaveFailed)
 
   async function add(e: React.FormEvent) {
     e.preventDefault()
@@ -182,10 +172,7 @@ function RetroSection({ name, year, category, onChange, onSaveFailed }: { name: 
             plain={name !== 'Action Items'}
             onUpdate={update}
             onDelete={() => { void remove(item.id) }}
-            move={{
-              up: i > 0 ? () => move(i, i - 1) : undefined,
-              down: i < category.items.length - 1 ? () => move(i, i + 1) : undefined,
-            }}
+            move={moveFor(i)}
           />
         ))}
         {adding ? (
