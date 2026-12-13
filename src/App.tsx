@@ -1179,8 +1179,7 @@ export default function App() {
             <OverviewView
               isAuth={isAuth}
               isOwner={isOwner}
-              chatButton={false}
-              onOpenAssistant={() => setView('chats')}
+              chatButton={isOwner}
               ready={boardReady}
               templates={templates}
               dailyData={dailyData}
@@ -1359,7 +1358,7 @@ export default function App() {
         )}
       </main>
 
-      {isOwner && view !== 'chats' && view !== 'overview' && <AssistantBubble isAuth={isAuth} onOpenTab={() => setView('chats')} />}
+      {isOwner && view !== 'chats' && <AssistantBubble isAuth={isAuth} onOpenTab={() => setView('chats')} />}
 
       {view === 'calendar' && selectedCalendarDate && (
         <EventPanel

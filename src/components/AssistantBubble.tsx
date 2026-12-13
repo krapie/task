@@ -6,6 +6,8 @@ import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, 
 import { useStepUp } from '../lib/useStepUp'
 import { useEscToStop } from '../lib/useEscToStop'
 import { ask, assistantStore, isRemoteStreaming, queuedFor, startNew, stop } from '../lib/assistantStore'
+import { useApprovals } from '../lib/useApprovals'
+import { PendingApproval } from './AssistantCards'
 import { Icon } from './Icons'
 import { ProfileBadge, QueuedPrompts, SUGGESTIONS, TurnView } from './AssistantView'
 
@@ -62,10 +64,14 @@ export default function AssistantBubble({ isAuth, onOpenTab }: { isAuth: boolean
   const last = chat.turns[chat.turns.length - 1]
   const earlier = chat.turns.length - 1
   const queued = queuedFor(s)
+  // The open chat's last turn shows its own approval card; the panel adds the ones asked anywhere else.
+  const asking = last?.parts.some(p => p.kind === 'tool' && /(^|__)request_approval$/.test(p.name) && !p.result)
 
   // Also keeps the expiry lock timer running while only the button is used.
   const { unlocked, busy: unlocking, error, unlock: doUnlock } = useStepUp('assistant', isAuth, () => setInput(''))
   const unlock = () => { markReopen(); void doUnlock() }
+  // While the panel is closed, the button's dot is what tells of a waiting approval.
+  const waiting = useApprovals(3000, unlocked && !open).approvals.length > 0
 
   // Follow the answer while it streams; a finished one reads from the top.
   useEffect(() => {
@@ -139,6 +145,8 @@ export default function AssistantBubble({ isAuth, onOpenTab }: { isAuth: boolean
     />
   )
 
+  const label = open ? 'Close the assistant' : waiting ? 'An approval is waiting: open the assistant' : 'Ask the assistant'
+
   return (
     <>
       {open && (
@@ -177,6 +185,7 @@ export default function AssistantBubble({ isAuth, onOpenTab }: { isAuth: boolean
             </div>
           ) : (
             <>
+              <div className="as-fab-approval"><PendingApproval hide={!!asking} /></div>
               <div className="as-fab-body" ref={bodyRef}>
                 {!last && queued.length === 0 ? (
                   <div className="as-fab-suggestions">
@@ -190,7 +199,7 @@ export default function AssistantBubble({ isAuth, onOpenTab }: { isAuth: boolean
                       </button>
                     )}
                     <ol className="as-thread as-fab-thread">
-                      {last && <TurnView turn={last} />}
+                      {last && <TurnView turn={last} onOpenBrowser={openTab} />}
                       <QueuedPrompts items={queued} />
                     </ol>
                   </>
@@ -214,12 +223,12 @@ export default function AssistantBubble({ isAuth, onOpenTab }: { isAuth: boolean
       <button
         className={`as-fab${open ? ' as-fab-open' : ''}`}
         onClick={() => setOpen(o => !o)}
-        aria-label={open ? 'Close the assistant' : 'Ask the assistant'}
+        aria-label={label}
         aria-expanded={open}
-        title={open ? 'Close the assistant' : 'Ask the assistant'}
+        title={label}
       >
         <Icon name={open ? 'close' : 'chat'} size={24} />
-        {busy && !open && <span className="as-fab-dot" />}
+        {(busy || waiting) && !open && <span className="as-fab-dot" />}
       </button>
     </>
   )
