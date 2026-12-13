@@ -1675,6 +1675,17 @@ app.post('/api/goals/items', auth, async (req, res) => {
   res.json(rows[0])
 })
 
+// One category's items in their new order. Declared before '/items/:id', which would take "reorder" as an id.
+app.put('/api/goals/items/reorder', auth, async (req, res) => {
+  const { category_id, ids } = req.body ?? {}
+  if (!category_id || !Array.isArray(ids)) return res.status(400).json({ error: 'category_id and ids required' })
+  await pool.query(
+    'UPDATE goal_items i SET position = o.n FROM unnest($1::text[]) WITH ORDINALITY AS o(id, n) WHERE i.id = o.id AND i.category_id = $2',
+    [ids, category_id]
+  )
+  res.json({ ok: true })
+})
+
 app.put('/api/goals/items/:id', auth, async (req, res) => {
   const { text, completed, crossed_out, note } = req.body ?? {}
   const sets = []

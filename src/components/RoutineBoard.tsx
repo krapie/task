@@ -326,7 +326,7 @@ function EyeIcon() {
   )
 }
 
-function ChevronUpIcon() {
+export function ChevronUpIcon() {
   return (
     <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
       <path strokeLinecap="round" strokeLinejoin="round" d="m4.5 15.75 7.5-7.5 7.5 7.5" />
@@ -334,7 +334,7 @@ function ChevronUpIcon() {
   )
 }
 
-function ChevronDownIcon() {
+export function ChevronDownIcon() {
   return (
     <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
       <path strokeLinecap="round" strokeLinejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5" />

@@ -91,6 +91,7 @@ export const goals: GoalPeriod[] = [
     ] },
     { id: 'gc8', period_id: 'gp4', name: 'Try', position: 3, items: [
       { id: 'gi15', category_id: 'gc8', text: 'A fixed lights-out time', completed: false, crossed_out: false, note: 'Start with 1am', position: 1 },
+      { id: 'gi16', category_id: 'gc8', text: 'Read before sleeping', completed: false, crossed_out: false, note: null, position: 2 },
     ] },
     { id: 'gc9', period_id: 'gp4', name: 'Action Items', position: 4, items: [
       { id: 'gi11', category_id: 'gc9', text: 'Stretch every morning', completed: true, crossed_out: false, note: 'About three days a week', position: 1 },

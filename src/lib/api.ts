@@ -454,6 +454,7 @@ export const api = {
     updateCategory: (id: string, name: string) => req<GoalCategory>('PUT', `/goals/categories/${id}`, { name }),
     deleteCategory: (id: string) => req<void>('DELETE', `/goals/categories/${id}`),
     createItem: (category_id: string, text: string) => req<GoalItem>('POST', '/goals/items', { category_id, text }),
+    reorderItems: (category_id: string, ids: string[]) => req<void>('PUT', '/goals/items/reorder', { category_id, ids }),
     updateItem: (id: string, data: Partial<Pick<GoalItem, 'text' | 'completed' | 'crossed_out' | 'note'>>) =>
       req<GoalItem>('PUT', `/goals/items/${id}`, data),
     deleteItem: (id: string) => req<void>('DELETE', `/goals/items/${id}`),

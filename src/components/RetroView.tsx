@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../lib/api'
 import { notify, notifyError, promptDialog } from '../lib/notify'
 import type { GoalCategory, GoalItem, GoalPeriod } from '../types'
@@ -133,6 +133,17 @@ export function RetroView() {
 function RetroSection({ name, year, category, onChange }: { name: RetroSectionName; year: number; category: GoalCategory; onChange: (c: GoalCategory) => void }) {
   const [adding, setAdding] = useState(false)
   const [text, setText] = useState('')
+  // Order saves run one after another, so quick presses cannot land out of order.
+  const orderSave = useRef(Promise.resolve())
+
+  function move(from: number, to: number) {
+    const items = [...category.items]
+    ;[items[from], items[to]] = [items[to], items[from]]
+    onChange({ ...category, items })
+    orderSave.current = orderSave.current
+      .then(() => api.goals.reorderItems(category.id, items.map(i => i.id)))
+      .catch(err => { onChange(category); notifyError(err) })
+  }
 
   async function add(e: React.FormEvent) {
     e.preventDefault()
@@ -159,8 +170,18 @@ function RetroSection({ name, year, category, onChange }: { name: RetroSectionNa
         <span className="retro-hint">{sectionHint(name, year)}</span>
       </div>
       <div className="goal-items">
-        {category.items.map(item => (
-          <GoalItemRow key={item.id} item={item} plain={name !== 'Action Items'} onUpdate={update} onDelete={() => { void remove(item.id) }} />
+        {category.items.map((item, i) => (
+          <GoalItemRow
+            key={item.id}
+            item={item}
+            plain={name !== 'Action Items'}
+            onUpdate={update}
+            onDelete={() => { void remove(item.id) }}
+            move={{
+              up: i > 0 ? () => move(i, i - 1) : undefined,
+              down: i < category.items.length - 1 ? () => move(i, i + 1) : undefined,
+            }}
+          />
         ))}
         {adding ? (
           <form className="goal-add-item-form" onSubmit={add}>

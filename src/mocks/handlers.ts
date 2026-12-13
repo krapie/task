@@ -454,6 +454,12 @@ export const handlers: HttpHandler[] = [
     db.goals.flatMap((p) => p.categories).find((c) => c.id === b.category_id)?.items.push(it)
     return ok(it, 201)
   }),
+  http.put('/api/goals/items/reorder', async ({ request }) => {
+    const b = (await request.json()) as { category_id: string; ids: string[] }
+    const c = db.goals.flatMap((p) => p.categories).find((x) => x.id === b.category_id)
+    c?.items.sort((a, z) => b.ids.indexOf(a.id) - b.ids.indexOf(z.id))
+    return ok({ ok: true })
+  }),
   http.put('/api/goals/items/:id', async ({ params, request }) => {
     const it = db.goals.flatMap((p) => p.categories).flatMap((c) => c.items).find((x) => x.id === params.id)
     if (it) Object.assign(it, await request.json())

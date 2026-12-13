@@ -3,6 +3,7 @@ import { api } from '../lib/api'
 import type { GoalPeriod, GoalCategory, GoalItem } from '../types'
 import { notifyError } from '../lib/notify'
 import { Empty, Loading } from './Ui'
+import { ChevronDownIcon, ChevronUpIcon } from './RoutineBoard'
 
 function currentHalf(): { year: number; half: 1 | 2 } {
   const now = new Date()
@@ -487,9 +488,11 @@ interface GoalItemRowProps {
   onDelete: () => void
   // A plain list entry: no checkbox and no done styling (retro Keep / Problem / Try).
   plain?: boolean
+  // Up / down buttons; a missing direction is shown disabled (first and last entry).
+  move?: { up?: () => void; down?: () => void }
 }
 
-export function GoalItemRow({ item, onUpdate, onDelete, plain }: GoalItemRowProps) {
+export function GoalItemRow({ item, onUpdate, onDelete, plain, move }: GoalItemRowProps) {
   const done = item.completed && !plain
   const [noteVal, setNoteVal] = useState(item.note ?? '')
   const [editing, setEditing] = useState(false)
@@ -588,6 +591,17 @@ export function GoalItemRow({ item, onUpdate, onDelete, plain }: GoalItemRowProp
           onKeyDown={e => { if (e.key === 'Enter') { e.currentTarget.blur() } }}
         />
       </div>
+
+      {move && (
+        <div className="goal-reorder">
+          <button type="button" className="task-reorder-btn" onClick={move.up} disabled={!move.up} aria-label={`Move up: ${item.text}`}>
+            <ChevronUpIcon />
+          </button>
+          <button type="button" className="task-reorder-btn" onClick={move.down} disabled={!move.down} aria-label={`Move down: ${item.text}`}>
+            <ChevronDownIcon />
+          </button>
+        </div>
+      )}
 
       <div className="goal-item-actions">
         {!done && (
