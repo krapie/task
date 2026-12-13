@@ -3703,6 +3703,12 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, [tabindex]
 .retro-section-head .section-label { margin-bottom: 0; }
 .retro-hint { font-size: var(--kp-text-xs); color: var(--kp-fg-3); }
 
+/* Review: last year's action items and this year's goals as a checklist. The Review | KPT switch sits in the year bar. */
+.retro-tally { margin: 0 0 var(--kp-space-3); font-size: var(--kp-text-xs); font-family: var(--kp-font-mono); color: var(--kp-fg-3); }
+.retro-review-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--kp-space-5) var(--kp-space-6); align-items: start; }
+@media (min-width: 900px) { .retro-review-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.retro-subhead { margin: var(--kp-space-3) 0 0; font-size: var(--kp-text-xs); font-weight: 500; color: var(--kp-fg-3); }
+
 
 /* Phones: the Tasks | Goals | Retro tabs need the room; the day tab's dot already marks today */
 @media (max-width: 600px) {

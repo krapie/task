@@ -82,6 +82,18 @@ export const goals: GoalPeriod[] = [
       { id: 'gi4', category_id: 'gc3', text: 'Learn to sail', completed: false, crossed_out: false, note: null, position: 0 },
     ] },
   ] },
+  { id: 'gp4', kind: 'retro', year: year - 1, half: null, categories: [
+    { id: 'gc6', period_id: 'gp4', name: 'Keep', position: 1, items: [
+      { id: 'gi10', category_id: 'gc6', text: 'Kept the weekly review', completed: false, crossed_out: false, note: null, position: 1 },
+    ] },
+    { id: 'gc7', period_id: 'gp4', name: 'Problem', position: 2, items: [] },
+    { id: 'gc8', period_id: 'gp4', name: 'Try', position: 3, items: [] },
+    { id: 'gc9', period_id: 'gp4', name: 'Action Items', position: 4, items: [
+      { id: 'gi11', category_id: 'gc9', text: 'Stretch every morning', completed: true, crossed_out: false, note: 'About three days a week', position: 1 },
+      { id: 'gi12', category_id: 'gc9', text: 'Cook lunch at home instead of ordering it on office days', completed: false, crossed_out: true, note: null, position: 2 },
+      { id: 'gi13', category_id: 'gc9', text: 'Take the vitamins', completed: false, crossed_out: false, note: null, position: 3 },
+    ] },
+  ] },
 ]
 
 export const news: NewsItem[] = [

@@ -3,6 +3,7 @@ import { api } from '../lib/api'
 import { notify, notifyError, promptDialog } from '../lib/notify'
 import type { GoalCategory, GoalItem, GoalPeriod } from '../types'
 import { GoalItemRow } from './GoalView'
+import { RetroReview, reviewGroups } from './RetroReview'
 import { Empty, Loading } from './Ui'
 
 // Yearly retrospective (Keep / Problem / Try / Action Items). Stored as a goal period of kind 'retro'; each section is a
@@ -17,25 +18,34 @@ const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().t
 export function RetroView() {
   const thisYear = new Date().getFullYear()
   const [periods, setPeriods] = useState<GoalPeriod[] | null>(null)
-  const [year, setYear] = useState(thisYear)
+  // Open on the year being looked back on: the previous one until June, this one from July.
+  const lookBack = new Date().getMonth() < 6 ? thisYear - 1 : thisYear
+  const [year, setYear] = useState(lookBack)
+  // null until picked: Review when the year has something to check, else KPT.
+  const [picked, setPicked] = useState<'review' | 'kpt' | null>(null)
 
   useEffect(() => {
     api.goals.getAll()
       .then(all => {
-        const retros = all.filter(p => p.kind === 'retro')
-        setPeriods(retros)
-        // Open on the most recent retro that exists; fall back to this year.
-        const latest = retros.reduce<number | null>((m, p) => (p.year != null && (m == null || p.year > m) ? p.year : m), null)
-        if (latest != null) setYear(latest)
+        setPeriods(all)
+        const hasContent = all.some(p => p.kind === 'retro' && p.year === lookBack) || reviewGroups(all, lookBack).length > 0
+        if (!hasContent) setYear(thisYear)
       })
       .catch(e => { notifyError(e); setPeriods([]) })
-  }, [])
+  }, [lookBack, thisYear])
 
   const years = useMemo(
-    () => Array.from(new Set([...(periods ?? []).map(p => p.year as number), thisYear])).sort((a, b) => a - b),
-    [periods, thisYear],
+    () => Array.from(new Set([...(periods ?? []).filter(p => p.kind === 'retro').map(p => p.year as number), year, thisYear])).sort((a, b) => a - b),
+    [periods, year, thisYear],
   )
-  const period = periods?.find(p => p.year === year)
+  const period = periods?.find(p => p.kind === 'retro' && p.year === year)
+
+  const tab = picked ?? (periods && reviewGroups(periods, year).length === 0 ? 'kpt' : 'review')
+
+  function showYear(y: number) {
+    setYear(y)
+    setPicked(null)
+  }
 
   function putPeriod(p: GoalPeriod) {
     setPeriods(prev => [...(prev ?? []).filter(x => x.id !== p.id), p])
@@ -45,7 +55,15 @@ export function RetroView() {
     try {
       putPeriod(await api.goals.getOrCreateRetro(y))
       setYear(y)
+      setPicked('kpt')
     } catch (e) { notifyError(e) }
+  }
+
+  function updateItem(item: GoalItem) {
+    setPeriods(prev => prev?.map(p => ({
+      ...p,
+      categories: p.categories.map(c => ({ ...c, items: c.items.map(i => (i.id === item.id ? item : i)) })),
+    })) ?? prev)
   }
 
   async function addYear() {
@@ -65,15 +83,25 @@ export function RetroView() {
       <div className="goal-year-bar retro-bar">
         <div className="goal-year-tabs">
           {years.map(y => (
-            <button key={y} className={`goal-year-btn${y === year ? ' goal-year-active' : ''}`} onClick={() => setYear(y)}>{y}</button>
+            <button key={y} className={`goal-year-btn${y === year ? ' goal-year-active' : ''}`} onClick={() => showYear(y)}>{y}</button>
           ))}
           <button className="goal-add-year-btn" onClick={addYear} title="Add year">+</button>
+        </div>
+        <div className="goal-half-tabs" role="group" aria-label="Retro view">
+          {(['review', 'kpt'] as const).map(t => (
+            <button key={t} className={`goal-half-btn${tab === t ? ' goal-half-active' : ''}`} aria-pressed={tab === t} onClick={() => setPicked(t)}>
+              {t === 'kpt' ? 'KPT' : 'Review'}
+            </button>
+          ))}
         </div>
       </div>
 
       <div className="retro-body">
         {periods === null ? (
           <Loading rows={4} />
+        ) : tab === 'review' ? (
+          // Keyed by year so comment drafts never carry over between years.
+          <RetroReview key={year} periods={periods} year={year} onItemChange={updateItem} />
         ) : !period ? (
           <Empty
             icon="flag"
