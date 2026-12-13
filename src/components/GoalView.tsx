@@ -46,17 +46,28 @@ function buildYearRollup(
 }
 
 // Up / down for the entries of one category (Goals and Retro). The screen changes at once; the order saves run one after
-// another, so quick presses cannot land out of order. After a failed save the caller reads the server's order again.
+// another, so quick presses cannot land out of order. After a failed save the caller reads the server's order again,
+// once no queued save is left that could change it afterwards.
 export function useItemOrder(category: GoalCategory, onChange: (c: GoalCategory) => void, onSaveFailed: () => void) {
   const saving = useRef(Promise.resolve())
+  const queued = useRef(0)
+  const failed = useRef(false)
 
   function swap(from: number, to: number) {
     const items = [...category.items]
     ;[items[from], items[to]] = [items[to], items[from]]
     onChange({ ...category, items })
+    queued.current += 1
     saving.current = saving.current
       .then(() => api.goals.reorderItems(category.id, items.map(i => i.id)))
-      .catch(e => { notifyError(e); onSaveFailed() })
+      .catch(e => { failed.current = true; notifyError(e) })
+      .finally(() => {
+        queued.current -= 1
+        if (queued.current === 0 && failed.current) {
+          failed.current = false
+          onSaveFailed()
+        }
+      })
   }
 
   return (index: number) => ({
