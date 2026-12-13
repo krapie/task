@@ -485,9 +485,12 @@ interface GoalItemRowProps {
   item: GoalItem
   onUpdate: (i: GoalItem) => void
   onDelete: () => void
+  // A plain list entry: no checkbox and no done styling (retro Keep / Problem / Try).
+  plain?: boolean
 }
 
-export function GoalItemRow({ item, onUpdate, onDelete }: GoalItemRowProps) {
+export function GoalItemRow({ item, onUpdate, onDelete, plain }: GoalItemRowProps) {
+  const done = item.completed && !plain
   const [noteVal, setNoteVal] = useState(item.note ?? '')
   const [editing, setEditing] = useState(false)
   const [textVal, setTextVal] = useState(item.text)
@@ -542,15 +545,17 @@ export function GoalItemRow({ item, onUpdate, onDelete }: GoalItemRowProps) {
   }
 
   return (
-    <div className={`goal-item${item.completed ? ' goal-item-done' : ''}${item.crossed_out ? ' goal-item-crossed' : ''}`}>
-      <label className="goal-item-check">
-        <input
-          type="checkbox"
-          checked={item.completed}
-          onChange={toggleCompleted}
-        />
-        <span className="goal-check-box" />
-      </label>
+    <div className={`goal-item${done ? ' goal-item-done' : ''}${item.crossed_out ? ' goal-item-crossed' : ''}`}>
+      {!plain && (
+        <label className="goal-item-check">
+          <input
+            type="checkbox"
+            checked={item.completed}
+            onChange={toggleCompleted}
+          />
+          <span className="goal-check-box" />
+        </label>
+      )}
 
       <div className="goal-item-body">
         {editing ? (
@@ -585,7 +590,7 @@ export function GoalItemRow({ item, onUpdate, onDelete }: GoalItemRowProps) {
       </div>
 
       <div className="goal-item-actions">
-        {!item.completed && (
+        {!done && (
           <button
             className={`goal-action-btn${item.crossed_out ? ' goal-action-active' : ''}`}
             onClick={toggleCrossedOut}

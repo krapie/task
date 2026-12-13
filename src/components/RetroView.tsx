@@ -7,7 +7,7 @@ import { RetroReview, reviewGroups } from './RetroReview'
 import { Empty, Loading } from './Ui'
 
 // Yearly retrospective (Keep / Problem / Try / Action Items). Stored as a goal period of kind 'retro'; each section is a
-// fixed category, each entry a goal item (text, comment, crossed out when dropped).
+// fixed category, each entry a goal item (text, comment, crossed out when dropped). Only Action items have a checkbox.
 const RETRO_SECTION_NAMES = ['Keep', 'Problem', 'Try', 'Action Items'] as const
 type RetroSectionName = (typeof RETRO_SECTION_NAMES)[number]
 const SECTION_LABEL: Record<RetroSectionName, string> = { Keep: 'Keep', Problem: 'Problem', Try: 'Try', 'Action Items': 'Action items' }
@@ -160,7 +160,7 @@ function RetroSection({ name, year, category, onChange }: { name: RetroSectionNa
       </div>
       <div className="goal-items">
         {category.items.map(item => (
-          <GoalItemRow key={item.id} item={item} onUpdate={update} onDelete={() => { void remove(item.id) }} />
+          <GoalItemRow key={item.id} item={item} plain={name !== 'Action Items'} onUpdate={update} onDelete={() => { void remove(item.id) }} />
         ))}
         {adding ? (
           <form className="goal-add-item-form" onSubmit={add}>

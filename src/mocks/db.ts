@@ -86,8 +86,12 @@ export const goals: GoalPeriod[] = [
     { id: 'gc6', period_id: 'gp4', name: 'Keep', position: 1, items: [
       { id: 'gi10', category_id: 'gc6', text: 'Kept the weekly review', completed: false, crossed_out: false, note: null, position: 1 },
     ] },
-    { id: 'gc7', period_id: 'gp4', name: 'Problem', position: 2, items: [] },
-    { id: 'gc8', period_id: 'gp4', name: 'Try', position: 3, items: [] },
+    { id: 'gc7', period_id: 'gp4', name: 'Problem', position: 2, items: [
+      { id: 'gi14', category_id: 'gc7', text: 'Slept late on weekends', completed: false, crossed_out: false, note: null, position: 1 },
+    ] },
+    { id: 'gc8', period_id: 'gp4', name: 'Try', position: 3, items: [
+      { id: 'gi15', category_id: 'gc8', text: 'A fixed lights-out time', completed: false, crossed_out: false, note: 'Start with 1am', position: 1 },
+    ] },
     { id: 'gc9', period_id: 'gp4', name: 'Action Items', position: 4, items: [
       { id: 'gi11', category_id: 'gc9', text: 'Stretch every morning', completed: true, crossed_out: false, note: 'About three days a week', position: 1 },
       { id: 'gi12', category_id: 'gc9', text: 'Cook lunch at home instead of ordering it on office days', completed: false, crossed_out: true, note: null, position: 2 },
