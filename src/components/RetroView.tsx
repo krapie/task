@@ -65,6 +65,11 @@ export function RetroView() {
     } catch (e) { notifyError(e) }
   }
 
+  // After a failed save the screen may no longer match the server: read it again.
+  function reload() {
+    api.goals.getAll().then(setPeriods).catch(notifyError)
+  }
+
   function updateItem(item: GoalItem) {
     setPeriods(prev => prev?.map(p => ({
       ...p,
@@ -120,7 +125,7 @@ export function RetroView() {
             {RETRO_SECTION_NAMES.map(name => {
               const category = period.categories.find(c => sameName(c.name, name))
               return category ? (
-                <RetroSection key={name} name={name} year={year} category={category} onChange={updateCategory} />
+                <RetroSection key={name} name={name} year={year} category={category} onChange={updateCategory} onSaveFailed={reload} />
               ) : null
             })}
           </div>
@@ -130,7 +135,7 @@ export function RetroView() {
   )
 }
 
-function RetroSection({ name, year, category, onChange }: { name: RetroSectionName; year: number; category: GoalCategory; onChange: (c: GoalCategory) => void }) {
+function RetroSection({ name, year, category, onChange, onSaveFailed }: { name: RetroSectionName; year: number; category: GoalCategory; onChange: (c: GoalCategory) => void; onSaveFailed: () => void }) {
   const [adding, setAdding] = useState(false)
   const [text, setText] = useState('')
   // Order saves run one after another, so quick presses cannot land out of order.
@@ -142,7 +147,7 @@ function RetroSection({ name, year, category, onChange }: { name: RetroSectionNa
     onChange({ ...category, items })
     orderSave.current = orderSave.current
       .then(() => api.goals.reorderItems(category.id, items.map(i => i.id)))
-      .catch(err => { onChange(category); notifyError(err) })
+      .catch(err => { notifyError(err); onSaveFailed() })
   }
 
   async function add(e: React.FormEvent) {
