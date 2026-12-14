@@ -2239,8 +2239,8 @@ a { color: var(--kp-fg); text-decoration: none; }
   gap: 2px;
 }
 
-.cal-event-detail-top[role="button"] { cursor: pointer; }
-.cal-event-has-details { vertical-align: -2px; margin-left: 6px; color: var(--kp-fg-3); }
+.cal-event-toggle { display: inline-flex; align-items: center; gap: var(--kp-space-1); align-self: flex-start; min-height: 28px; font-size: var(--kp-text-xs); color: var(--kp-fg-3); }
+.cal-event-toggle:hover { color: var(--kp-fg); }
 .cal-event-notes { margin-top: var(--kp-space-2); padding-left: var(--kp-space-3); border-left: 1px solid var(--kp-border); }
 
 .event-form .add-task-input { flex: none; } /* its flex: 1 is for the add bar's row; in this column it squashed the title */

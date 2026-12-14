@@ -196,8 +196,14 @@ export function EventPanel({ date, dayEvents, dayTodos, dayAdditions = [], onAdd
   const [showBonusForm, setShowBonusForm] = useState(false)
   const [bonusText, setBonusText] = useState('')
   const [editingId, setEditingId] = useState<string | null>(null)
-  // The tapped event: shows its details and, on a phone, its buttons. Opened from a calendar bar, the details show at once.
-  const [revealedId, setRevealedId] = useState<string | null>(() => dayEvents.find(e => e.id === focusEventId)?.details ? focusEventId! : null)
+  const [revealedId, setRevealedId] = useState<string | null>(null)
+  // Details start closed; each event's toggle opens its own.
+  const [openDetails, setOpenDetails] = useState<ReadonlySet<string>>(new Set())
+  const toggleDetails = (id: string) => setOpenDetails(prev => {
+    const next = new Set(prev)
+    if (!next.delete(id)) next.add(id)
+    return next
+  })
   const modalRef = useRef<HTMLDivElement>(null)
   const focusRef = useRef<HTMLDivElement>(null)
   const bonusInputRef = useRef<HTMLInputElement>(null)
@@ -268,19 +274,9 @@ export function EventPanel({ date, dayEvents, dayTodos, dayAdditions = [], onAdd
                   className={['cal-event-item', isFocused ? 'cal-event-item-focused' : '', revealedId === event.id ? 'revealed' : ''].filter(Boolean).join(' ')}
                 >
                   <div className="cal-event-detail">
-                    <div
-                      className="cal-event-detail-top"
-                      onClick={() => toggleReveal(event.id)}
-                      {...(event.details ? {
-                        role: 'button', tabIndex: 0, 'aria-expanded': revealedId === event.id,
-                        onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleReveal(event.id) } },
-                      } : {})}
-                    >
+                    <div className="cal-event-detail-top" onClick={() => toggleReveal(event.id)}>
                       {event.time && <span className="event-item-time">{event.time}</span>}
-                      <span className="cal-event-title">
-                        {event.title}
-                        {event.details && <Icon name="note" size={14} className="cal-event-has-details" />}
-                      </span>
+                      <span className="cal-event-title">{event.title}</span>
                     </div>
                     <div className="cal-event-detail-meta">
                       {event.recurrence && (
@@ -290,8 +286,14 @@ export function EventPanel({ date, dayEvents, dayTodos, dayAdditions = [], onAdd
                         <span className="event-item-range">{event.start_date} – {event.end_date}</span>
                       )}
                     </div>
-                    {event.details && revealedId === event.id && (
-                      <div className="cal-event-notes"><Markdown text={event.details} /></div>
+                    {event.details && (
+                      <>
+                        <button type="button" className="cal-event-toggle" onClick={() => toggleDetails(event.id)} aria-expanded={openDetails.has(event.id)}>
+                          <Icon name={openDetails.has(event.id) ? 'chevronDown' : 'chevronRight'} size={14} />
+                          Details
+                        </button>
+                        {openDetails.has(event.id) && <div className="cal-event-notes"><Markdown text={event.details} /></div>}
+                      </>
                     )}
                   </div>
                   <div className="cal-event-actions">
