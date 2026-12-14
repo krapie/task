@@ -1,5 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
-import type { Addition, CalendarEvent, Recurrence, TodoItem } from '../types'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import type { Addition, CalendarEvent, EventInput, Recurrence, TodoItem } from '../types'
+import { Icon } from './Icons'
+import { Markdown } from './Markdown'
+
+// The editor is a separate chunk. If it cannot be loaded (offline, replaced by a deploy), a plain box does the job.
+const MarkdownEditor = lazy(() => import('./MarkdownEditor').catch(() => ({ default: PlainEditor })))
+
+function PlainEditor({ value, onChange, label }: { value: string; onChange: (value: string) => void; label?: string }) {
+  return <textarea className="field-input event-form-plain" aria-label={label} value={value} onChange={e => onChange(e.target.value)} />
+}
+
+const DETAILS_MAX = 10_000 // the server refuses more (server/index.js)
 
 interface EventPanelProps {
   date: string
@@ -11,8 +22,8 @@ interface EventPanelProps {
   onToggleAddition?: (id: string) => void
   focusEventId?: string | null
   onClose: () => void
-  onAdd: (data: { title: string; start_date: string; end_date: string; time?: string; recurrence?: Recurrence }) => void
-  onEdit: (id: string, data: { title: string; start_date: string; end_date: string; time?: string; recurrence?: Recurrence }) => void
+  onAdd: (data: EventInput) => Promise<void>
+  onEdit: (id: string, data: EventInput) => Promise<void>
   onDelete: (id: string) => void
   onToggleTodo: (id: string) => void
 }
@@ -49,7 +60,7 @@ const RECURRENCE_LABELS: Record<Recurrence, string> = {
 interface EventFormProps {
   defaultDate: string
   initial?: CalendarEvent
-  onSave: (data: { title: string; start_date: string; end_date: string; time?: string; recurrence?: Recurrence }) => void
+  onSave: (data: EventInput) => Promise<void>
   onCancel: () => void
 }
 
@@ -61,20 +72,45 @@ function EventForm({ defaultDate, initial, onSave, onCancel }: EventFormProps) {
   const [multiDay, setMultiDay] = useState(initial ? initial.start_date !== initial.end_date : false)
   const [recurrence, setRecurrence] = useState<Recurrence | ''>(initial?.recurrence ?? '')
 
-  function submit() {
+  const [details, setDetails] = useState(initial?.details ?? '')
+  const [saving, setSaving] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const tooLong = details.length > DETAILS_MAX
+  // Read by the panel: Escape and a click outside must not throw away what was typed.
+  const detailsChanged = details !== (initial?.details ?? '')
+  const dirty = title !== (initial?.title ?? '') || detailsChanged || time !== (initial?.time ?? '')
+    || multiDay !== (initial ? initial.start_date !== initial.end_date : false)
+    || startDate !== (initial?.start_date ?? defaultDate) || endDate !== (initial?.end_date ?? defaultDate)
+    || recurrence !== (initial?.recurrence ?? '')
+
+  // The parent closes the form once the write succeeded; on a failure it stays open with the text in it.
+  async function submit() {
     const t = title.trim()
-    if (!t) return
-    onSave({
-      title: t,
-      start_date: startDate,
-      end_date: multiDay ? endDate : startDate,
-      time: time || undefined,
-      recurrence: recurrence || undefined,
-    })
+    if (!t || tooLong || saving) return
+    setSaving(true)
+    setFailed(false)
+    try {
+      await onSave({
+        title: t,
+        start_date: startDate,
+        end_date: multiDay ? endDate : startDate,
+        time: time || undefined,
+        recurrence: recurrence || undefined,
+        // Only when edited: a form opened on stale data must not overwrite details written since.
+        details: detailsChanged ? (details.trim() ? details : '') : undefined,
+      })
+    } catch {
+      setFailed(true)
+      setSaving(false)
+    }
   }
 
   return (
-    <div className="event-form">
+    <div
+      className="event-form"
+      data-dirty={dirty}
+      onKeyDown={e => { if ((e.metaKey || e.ctrlKey) && e.key === 's') { e.preventDefault(); void submit() } }}
+    >
       <input
         className="add-task-input"
         placeholder="Event title"
@@ -139,9 +175,17 @@ function EventForm({ defaultDate, initial, onSave, onCancel }: EventFormProps) {
           />
         </div>
       )}
+      <div className="event-form-details">
+        <span className="event-form-label">Details (Markdown, optional)</span>
+        <Suspense fallback={<div className="md-live" />}>
+          <MarkdownEditor value={details} onChange={setDetails} label="Details" />
+        </Suspense>
+      </div>
+      {tooLong && <div className="event-form-error">Details are too long ({details.length.toLocaleString()} of {DETAILS_MAX.toLocaleString()} characters).</div>}
+      {failed && <div className="event-form-error">Could not save. Your text is still here; try again.</div>}
       <div className="event-form-actions">
-        <button className="add-task-btn" type="button" onClick={submit}>Save</button>
-        <button className="settings-action-btn" type="button" onClick={onCancel}>Cancel</button>
+        <button className="add-task-btn" type="button" onClick={submit} disabled={saving || tooLong}>Save</button>
+        <button className="settings-action-btn" type="button" onClick={onCancel} disabled={saving}>Cancel</button>
       </div>
     </div>
   )
@@ -152,7 +196,9 @@ export function EventPanel({ date, dayEvents, dayTodos, dayAdditions = [], onAdd
   const [showBonusForm, setShowBonusForm] = useState(false)
   const [bonusText, setBonusText] = useState('')
   const [editingId, setEditingId] = useState<string | null>(null)
-  const [revealedId, setRevealedId] = useState<string | null>(null)
+  // The tapped event: shows its details and, on a phone, its buttons. Opened from a calendar bar, the details show at once.
+  const [revealedId, setRevealedId] = useState<string | null>(() => dayEvents.find(e => e.id === focusEventId)?.details ? focusEventId! : null)
+  const modalRef = useRef<HTMLDivElement>(null)
   const focusRef = useRef<HTMLDivElement>(null)
   const bonusInputRef = useRef<HTMLInputElement>(null)
 
@@ -166,6 +212,10 @@ export function EventPanel({ date, dayEvents, dayTodos, dayAdditions = [], onAdd
 
   function toggleReveal(id: string) { setRevealedId(prev => prev === id ? null : id) }
 
+  // Escape and a click outside close the panel only when no form holds unsaved input (the close button always closes).
+  const closeUnlessDirty = useRef(() => {})
+  closeUnlessDirty.current = () => { if (!modalRef.current?.querySelector('[data-dirty="true"]')) onClose() }
+
   const sorted = [...dayEvents].sort((a, b) => (a.time ?? '99:99').localeCompare(b.time ?? '99:99'))
 
   useEffect(() => {
@@ -175,14 +225,14 @@ export function EventPanel({ date, dayEvents, dayTodos, dayAdditions = [], onAdd
   }, [focusEventId])
 
   useEffect(() => {
-    function onKey(e: KeyboardEvent) { if (e.key === 'Escape') onClose() }
+    function onKey(e: KeyboardEvent) { if (e.key === 'Escape') closeUnlessDirty.current() }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [])
 
   return (
-    <div className="modal-overlay cal-modal-overlay" onClick={onClose}>
-      <div className="modal cal-modal" onClick={e => e.stopPropagation()}>
+    <div className="modal-overlay cal-modal-overlay" onClick={() => closeUnlessDirty.current()}>
+      <div className="modal cal-modal" ref={modalRef} onClick={e => e.stopPropagation()}>
         <div className="cal-modal-handle" />
         <div className="modal-header cal-modal-header">
           <span className="modal-title">{formatDisplayDate(date)}</span>
@@ -207,7 +257,7 @@ export function EventPanel({ date, dayEvents, dayTodos, dayAdditions = [], onAdd
                   <EventForm
                     defaultDate={date}
                     initial={event}
-                    onSave={data => { onEdit(event.id, data); setEditingId(null) }}
+                    onSave={async data => { await onEdit(event.id, data); setEditingId(cur => cur === event.id ? null : cur) }}
                     onCancel={() => setEditingId(null)}
                   />
                 </div>
@@ -218,9 +268,19 @@ export function EventPanel({ date, dayEvents, dayTodos, dayAdditions = [], onAdd
                   className={['cal-event-item', isFocused ? 'cal-event-item-focused' : '', revealedId === event.id ? 'revealed' : ''].filter(Boolean).join(' ')}
                 >
                   <div className="cal-event-detail">
-                    <div className="cal-event-detail-top" onClick={() => toggleReveal(event.id)}>
+                    <div
+                      className="cal-event-detail-top"
+                      onClick={() => toggleReveal(event.id)}
+                      {...(event.details ? {
+                        role: 'button', tabIndex: 0, 'aria-expanded': revealedId === event.id,
+                        onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleReveal(event.id) } },
+                      } : {})}
+                    >
                       {event.time && <span className="event-item-time">{event.time}</span>}
-                      <span className="cal-event-title">{event.title}</span>
+                      <span className="cal-event-title">
+                        {event.title}
+                        {event.details && <Icon name="note" size={14} className="cal-event-has-details" />}
+                      </span>
                     </div>
                     <div className="cal-event-detail-meta">
                       {event.recurrence && (
@@ -230,9 +290,20 @@ export function EventPanel({ date, dayEvents, dayTodos, dayAdditions = [], onAdd
                         <span className="event-item-range">{event.start_date} – {event.end_date}</span>
                       )}
                     </div>
+                    {event.details && revealedId === event.id && (
+                      <div className="cal-event-notes"><Markdown text={event.details} /></div>
+                    )}
                   </div>
                   <div className="cal-event-actions">
-                    <button className="task-edit-btn" onClick={() => setEditingId(event.id)} aria-label="Edit">
+                    <button
+                      className="task-edit-btn"
+                      onClick={() => {
+                        // Moving to another event drops the form that is open: ask when it holds input.
+                        const unsaved = modalRef.current?.querySelector('.cal-event-item-editing [data-dirty="true"]')
+                        if (!unsaved || window.confirm('Discard unsaved changes?')) setEditingId(event.id)
+                      }}
+                      aria-label="Edit"
+                    >
                       <PencilIcon />
                     </button>
                     <button className="task-delete" onClick={() => onDelete(event.id)} aria-label="Delete">
@@ -246,7 +317,7 @@ export function EventPanel({ date, dayEvents, dayTodos, dayAdditions = [], onAdd
               <div className="cal-modal-add-form">
                 <EventForm
                   defaultDate={date}
-                  onSave={data => { onAdd(data); setShowForm(false) }}
+                  onSave={async data => { await onAdd(data); setShowForm(false) }}
                   onCancel={() => setShowForm(false)}
                 />
               </div>

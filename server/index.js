@@ -249,6 +249,7 @@ async function initDb() {
       created_at TIMESTAMPTZ DEFAULT NOW()
     );
     ALTER TABLE todos ADD COLUMN IF NOT EXISTS group_id UUID DEFAULT NULL;
+    ALTER TABLE events ADD COLUMN IF NOT EXISTS details TEXT NOT NULL DEFAULT '';
     CREATE TABLE IF NOT EXISTS news_saved (
       link TEXT PRIMARY KEY,
       title TEXT NOT NULL,
@@ -743,30 +744,40 @@ app.get('/api/daily/additions/range', auth, async (req, res) => {
 })
 
 // ── Events ──────────────────────────────────────────────────────────
+// details is Markdown. A write without it keeps what is there (a cached older client never sends it); '' clears it.
+const EVENT_DETAILS_MAX = 10_000
+function badDetails(details) {
+  if (details === undefined) return null
+  if (typeof details !== 'string') return 'details must be a string'
+  return details.length > EVENT_DETAILS_MAX ? `details is longer than ${EVENT_DETAILS_MAX} characters` : null
+}
+
 app.get('/api/events', auth, async (_req, res) => {
   const { rows } = await pool.query('SELECT * FROM events ORDER BY start_date, time')
   res.json(rows)
 })
 
 app.post('/api/events', auth, async (req, res) => {
-  const { title, start_date, end_date, time, recurrence } = req.body ?? {}
+  const { title, start_date, end_date, time, recurrence, details } = req.body ?? {}
   if (!title?.trim() || !start_date || !end_date) return res.status(400).json({ error: 'Missing fields' })
   if (end_date < start_date) return res.status(400).json({ error: 'end_date before start_date' })
+  if (badDetails(details)) return res.status(400).json({ error: badDetails(details) })
   const id = randomUUID()
   const now = Date.now()
   await pool.query(
-    'INSERT INTO events (id, title, start_date, end_date, time, recurrence, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7)',
-    [id, title.trim(), start_date, end_date, time || null, recurrence || null, now]
+    'INSERT INTO events (id, title, start_date, end_date, time, recurrence, details, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+    [id, title.trim(), start_date, end_date, time || null, recurrence || null, details ?? '', now]
   )
-  res.json({ id, title: title.trim(), start_date, end_date, time: time || null, recurrence: recurrence || null, created_at: now })
+  res.json({ id, title: title.trim(), start_date, end_date, time: time || null, recurrence: recurrence || null, details: details ?? '', created_at: now })
 })
 
 app.put('/api/events/:id', auth, async (req, res) => {
-  const { title, start_date, end_date, time, recurrence } = req.body ?? {}
+  const { title, start_date, end_date, time, recurrence, details } = req.body ?? {}
   if (!title?.trim() || !start_date || !end_date) return res.status(400).json({ error: 'Missing fields' })
+  if (badDetails(details)) return res.status(400).json({ error: badDetails(details) })
   await pool.query(
-    'UPDATE events SET title=$1, start_date=$2, end_date=$3, time=$4, recurrence=$5 WHERE id=$6',
-    [title.trim(), start_date, end_date, time || null, recurrence || null, req.params.id]
+    'UPDATE events SET title=$1, start_date=$2, end_date=$3, time=$4, recurrence=$5, details=COALESCE($6, details) WHERE id=$7',
+    [title.trim(), start_date, end_date, time || null, recurrence || null, details ?? null, req.params.id]
   )
   const { rows: [row] } = await pool.query('SELECT * FROM events WHERE id = $1', [req.params.id])
   res.json(row)
@@ -1950,24 +1961,26 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/
 
 app.post('/internal/assistant/events', operatorAuth, async (req, res) => {
-  const { title, start_date, end_date, time } = req.body ?? {}
+  const { title, start_date, end_date, time, details } = req.body ?? {}
   if (!title?.trim() || !DATE_RE.test(start_date ?? '') || !DATE_RE.test(end_date ?? '')) return res.status(400).json({ error: 'title, start_date and end_date (YYYY-MM-DD) are required' })
   if (end_date < start_date) return res.status(400).json({ error: 'end_date before start_date' })
   if (time && !TIME_RE.test(time)) return res.status(400).json({ error: 'time must be HH:MM' })
+  if (badDetails(details)) return res.status(400).json({ error: badDetails(details) })
   const id = randomUUID()
   const now = Date.now()
-  await pool.query('INSERT INTO events (id, title, start_date, end_date, time, recurrence, created_at) VALUES ($1,$2,$3,$4,$5,NULL,$6)', [id, title.trim().slice(0, 200), start_date, end_date, time || null, now])
+  await pool.query('INSERT INTO events (id, title, start_date, end_date, time, recurrence, details, created_at) VALUES ($1,$2,$3,$4,$5,NULL,$6,$7)', [id, title.trim().slice(0, 200), start_date, end_date, time || null, details ?? '', now])
   await audit(`assistant_event_add:${id}`, req)
   res.json({ id, title: title.trim().slice(0, 200), start_date, end_date, time: time || null })
 })
 
 app.put('/internal/assistant/events/:id', operatorAuth, async (req, res) => {
-  const { title, start_date, end_date, time } = req.body ?? {}
+  const { title, start_date, end_date, time, details } = req.body ?? {}
   if (!title?.trim() || !DATE_RE.test(start_date ?? '') || !DATE_RE.test(end_date ?? '')) return res.status(400).json({ error: 'title, start_date and end_date (YYYY-MM-DD) are required' })
   if (end_date < start_date) return res.status(400).json({ error: 'end_date before start_date' })
   if (time && !TIME_RE.test(time)) return res.status(400).json({ error: 'time must be HH:MM' })
+  if (badDetails(details)) return res.status(400).json({ error: badDetails(details) })
   // recurrence is left as it is: the assistant does not edit repeating rules.
-  const { rows } = await pool.query('UPDATE events SET title=$1, start_date=$2, end_date=$3, time=$4 WHERE id=$5 RETURNING id, title, start_date, end_date, time, recurrence', [title.trim().slice(0, 200), start_date, end_date, time || null, req.params.id])
+  const { rows } = await pool.query('UPDATE events SET title=$1, start_date=$2, end_date=$3, time=$4, details=COALESCE($5, details) WHERE id=$6 RETURNING id, title, start_date, end_date, time, recurrence', [title.trim().slice(0, 200), start_date, end_date, time || null, details ?? null, req.params.id])
   if (!rows.length) return res.status(404).json({ error: 'event not found' })
   await audit(`assistant_event_update:${req.params.id}`, req)
   res.json(rows[0])

@@ -38,7 +38,7 @@ export const settings: Settings = { rotateHour: 4, rotateMinute: 0, keepBonus: t
 
 export const events: CalendarEvent[] = [
   { id: 'e4', title: 'Standup (mock)', start_date: day(), end_date: day(), time: '09:30', recurrence: null, created_at: Date.now() },
-  { id: 'e1', title: 'Dentist (mock)', start_date: day(2), end_date: day(2), time: '14:30', recurrence: null, created_at: Date.now() },
+  { id: 'e1', title: 'Dentist (mock)', start_date: day(2), end_date: day(2), time: '14:30', recurrence: null, created_at: Date.now(), details: '## Booking\n- Ref **AB12CD**\n- [x] Insurance card\n- [ ] Old X-ray\n\n| Leg | Time |\n| --- | --- |\n| Bus 101 | 13:40 |\n| Walk | 14:15 |\n\n[Clinic map](https://example.com/map)' },
   { id: 'e2', title: 'Rent due (mock)', start_date: day(-5), end_date: day(-5), time: null, recurrence: 'monthly', created_at: Date.now() },
   { id: 'e5', title: 'Team lunch (mock)', start_date: day(4), end_date: day(4), time: '12:00', recurrence: null, created_at: Date.now() },
   { id: 'e6', title: 'Piano lesson (mock)', start_date: day(1), end_date: day(1), time: '19:00', recurrence: 'weekly', created_at: Date.now() },

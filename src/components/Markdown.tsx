@@ -191,7 +191,7 @@ export function Markdown({ text }: { text: string }) {
       continue
     }
 
-    const para: string[] = []
+    const para: string[] = [lines[i++]] // always consume one line, whatever it looks like
     while (
       i < lines.length &&
       lines[i].trim() &&

@@ -28,7 +28,7 @@ import { storage } from './lib/storage'
 import { expandForView, expandForDate, calendarViewRange } from './lib/recurrence'
 import { api, AUTH_LOST_EVENT, hasAuthHint } from './lib/api'
 import { getActiveSlotDate, getNextSlotDate, getSlotLabels, getSlotOrder, getSlotDateForCalendarDate } from './lib/slots'
-import type { Slot, Template, TemplateWithState, Addition, Settings, ExportData, DailyData, CalendarEvent, DailyEvent, Recurrence, TodoItem } from './types'
+import type { Slot, Template, TemplateWithState, Addition, Settings, ExportData, DailyData, CalendarEvent, DailyEvent, EventInput, TodoItem } from './types'
 import { notify, notifyError } from './lib/notify'
 
 type Theme = 'light' | 'dark'
@@ -947,7 +947,7 @@ export default function App() {
   }
 
   // Event handlers
-  async function handleAddEvent(data: { title: string; start_date: string; end_date: string; time?: string; recurrence?: Recurrence }) {
+  async function handleAddEvent(data: EventInput) {
     if (isAuth) {
       const event = await api.events.create(data)
       setCalendarEvents(prev => [...prev, event])
@@ -959,6 +959,7 @@ export default function App() {
         end_date: data.end_date,
         time: data.time || null,
         recurrence: data.recurrence || null,
+        details: data.details ?? '',
         created_at: Date.now(),
       }
       const next = [...storage.getEvents(), event]
@@ -967,14 +968,14 @@ export default function App() {
     }
   }
 
-  async function handleEditEvent(id: string, data: { title: string; start_date: string; end_date: string; time?: string; recurrence?: Recurrence }) {
+  async function handleEditEvent(id: string, data: EventInput) {
     if (isAuth) {
       const event = await api.events.update(id, data)
       setCalendarEvents(prev => prev.map(e => e.id === id ? event : e))
     } else {
       setCalendarEvents(prev => {
         const next = prev.map(e => e.id === id
-          ? { ...e, title: data.title, start_date: data.start_date, end_date: data.end_date, time: data.time || null, recurrence: data.recurrence || null }
+          ? { ...e, title: data.title, start_date: data.start_date, end_date: data.end_date, time: data.time || null, recurrence: data.recurrence || null, details: data.details ?? e.details }
           : e)
         storage.setEvents(next)
         return next

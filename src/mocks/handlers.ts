@@ -374,7 +374,7 @@ export const handlers: HttpHandler[] = [
 
   http.get('/api/events', async () => ok(list(db.events))),
   http.post('/api/events', async ({ request }) => {
-    const e = { id: `e-${uid()}`, time: null, recurrence: null, created_at: Date.now(), ...((await request.json()) as object) } as (typeof db.events)[number]
+    const e = { id: `e-${uid()}`, time: null, recurrence: null, details: '', created_at: Date.now(), ...((await request.json()) as object) } as (typeof db.events)[number]
     db.events.push(e)
     return ok(e, 201)
   }),

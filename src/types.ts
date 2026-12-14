@@ -60,7 +60,17 @@ export interface CalendarEvent {
   end_date: string
   time: string | null
   recurrence: Recurrence | null
+  details?: string // Markdown; absent in events cached before the field existed
   created_at: number
+}
+
+export interface EventInput {
+  title: string
+  start_date: string
+  end_date: string
+  time?: string
+  recurrence?: Recurrence
+  details?: string
 }
 
 export interface DailyEvent {
