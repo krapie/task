@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { Addition, CalendarEvent, EventInput, Recurrence, TodoItem } from '../types'
 import { Icon } from './Icons'
 import { Markdown } from './Markdown'
+import { addDays, diffDays } from '../lib/recurrence'
 
 // The editor is a separate chunk. If it cannot be loaded (offline, replaced by a deploy), a plain box does the job.
 const MarkdownEditor = lazy(() => import('./MarkdownEditor').catch(() => ({ default: PlainEditor })))
@@ -93,7 +94,11 @@ function EventForm({ defaultDate, initial, onSave, onCancel }: EventFormProps) {
       await onSave({
         title: t,
         start_date: startDate,
-        end_date: multiDay ? endDate : startDate,
+        // A repeating event has no end date field, so a moved start keeps the event's length.
+        end_date: !multiDay ? startDate
+          : initial?.recurrence && recurrence && startDate !== initial.start_date
+            ? addDays(startDate, diffDays(initial.start_date, initial.end_date))
+            : endDate,
         time: time || undefined,
         recurrence: recurrence || undefined,
         // Only when edited: a form opened on stale data must not overwrite details written since.
@@ -120,7 +125,8 @@ function EventForm({ defaultDate, initial, onSave, onCancel }: EventFormProps) {
         autoFocus
       />
       <div className="event-form-row">
-        <label className="event-form-label">Date</label>
+        {/* Opened from any occurrence, the form edits the whole series. */}
+        <label className="event-form-label">{initial?.recurrence && recurrence ? 'Series start' : 'Date'}</label>
         <input
           type="date"
           className="event-date-input"

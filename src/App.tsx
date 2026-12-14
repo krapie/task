@@ -204,10 +204,12 @@ export default function App() {
     return calendarAdditions.filter(a => a.slot_date >= start && a.slot_date <= end)
   }, [calendarAdditions, calendarMonth])
 
-  // Derived: events for the selected calendar date (pre-expanded for EventPanel)
+  // Derived: events for the selected calendar date (for EventPanel). These are the stored events, not the
+  // occurrence copies: the edit form saves their dates back, and an occurrence's date would move the series.
   const selectedDayEvents = useMemo(() => {
     if (!selectedCalendarDate) return []
     return expandForDate(calendarEvents, selectedCalendarDate)
+      .map(o => calendarEvents.find(e => e.id === o.id)!)
       .concat(
         calendarEvents.filter(
           e => !e.recurrence && e.start_date <= selectedCalendarDate && e.end_date >= selectedCalendarDate && e.start_date !== e.end_date
