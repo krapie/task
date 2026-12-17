@@ -54,12 +54,15 @@ function writeStore(key: string, value: string) {
   try { localStorage.setItem(key, value) } catch { /* ignore */ }
 }
 
-// Two of each kind: the question decides which agent answers (assistant: acts, mail, browser; personal: money, health, notes).
+// The questions the owner asks most (counted from the chat history, 2026-12): mail, news, the week, spending,
+// Naver reservations, adding an event. The question decides which agent answers (assistant: acts, mail, browser; personal: money, health, notes).
 export const SUGGESTIONS = [
-  'Add an event today at 15:00: dentist',
-  'Any unread mail that needs a reply?',
+  'Summarize my unread emails',
+  "Summarize today's news",
+  'Summarize my week',
   'How much did I spend this month, by category?',
-  'How did I sleep and train this week?',
+  'Check my recent reservations in Naver',
+  'Add an event today at 15:00: dentist',
 ]
 export const PROFILE_LABELS: Record<AssistantProfile, string> = { assistant: 'Assistant', personal: 'Personal' }
 export const PROFILE_HINTS: Record<AssistantProfile, string> = {
