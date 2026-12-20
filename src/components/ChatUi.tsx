@@ -55,11 +55,15 @@ function onAction(e: ActionEvent) {
 
 export default function ChatUi({ spec }: { spec: UiSpec }) {
   const mode = useMode()
+  // The parser can finish with no root (a page the operator's copy of the library accepted and this one does not): say so and show the code.
+  const [empty, setEmpty] = useState(false)
   return (
     <section className="cu" aria-label={spec.title}>
       <ThemeProvider mode={mode} lightTheme={LIGHT_THEME} darkTheme={DARK_THEME} cssSelector=".cu">
-        <Fallback code={spec.code}>
-          <Renderer library={kpLibrary} response={spec.code} onAction={onAction} />
+        <Fallback key={spec.code} code={spec.code}>
+          <Renderer library={kpLibrary} response={spec.code} isStreaming={false} onAction={onAction} onParseResult={r => setEmpty(!r?.root)} />
+          {empty && <p className="as-meta">This page could not be drawn. The code it was written in:</p>}
+          {empty && <pre className="cu-fallback">{spec.code}</pre>}
         </Fallback>
       </ThemeProvider>
     </section>

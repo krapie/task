@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { api } from '../lib/api'
 import { useStepUp } from '../lib/useStepUp'
 import { confirmDialog } from '../lib/notify'
@@ -15,6 +15,7 @@ import { Markdown } from './Markdown'
 import ChatChart from './ChatChart'
 import { parseChart } from '../lib/chartSpec'
 import { parseUi } from '../lib/openui/uiSpec'
+import ChatUiLoader from './ChatUiLoader'
 import { TranslateButton } from './TranslateButton'
 import { useTranslation } from '../lib/translate'
 import type { AssistantChoice, AssistantFolder, AssistantPart, AssistantProfile, AssistantSummary, AssistantTurn } from '../types'
@@ -116,8 +117,6 @@ type ToolPart = Extract<AssistantPart, { kind: 'tool' }>
 const PROPOSAL_TOOL = /(^|__)(propose_note|propose_site|propose_reservation|propose_watch)$/
 const CHART_TOOL = /(^|__)show_chart$/
 const UI_TOOL = /(^|__)show_ui$/
-// The page renderer (OpenUI) is a large chunk: fetched when the first drawn page appears.
-const ChatUi = lazy(() => import('./ChatUi'))
 function hasCard(p: ToolPart): boolean {
   return CHART_TOOL.test(p.name) || UI_TOOL.test(p.name) || PROPOSAL_TOOL.test(p.name) || isWriteTool(p.name) || isApprovalTool(p.name)
 }
@@ -253,7 +252,7 @@ export function TurnView({ turn, onOpenBrowser }: { turn: AssistantTurn; onOpenB
           const chart = CHART_TOOL.test(p.name) && proposalDone ? parseChart(p.input) : null
           if (chart) return <ChatChart key={p.id} spec={chart} />
           const page = UI_TOOL.test(p.name) && proposalDone ? parseUi(p.input) : null
-          if (page) return <Suspense key={p.id} fallback={<p className="as-meta">Drawing the page…</p>}><ChatUi spec={page} /></Suspense>
+          if (page) return <ChatUiLoader key={p.id} spec={page} />
           if (p.name.endsWith('propose_note') && proposalDone) return <NoteProposal key={p.id} part={p} />
           if (p.name.endsWith('propose_site') && proposalDone) return <SiteProposal key={p.id} part={p} />
           if (p.name.endsWith('propose_reservation') && proposalDone) return <ReservationProposal key={p.id} part={p} />

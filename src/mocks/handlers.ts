@@ -217,8 +217,8 @@ function assistantChat({ request }: { request: Request }) {
           // show_ui pages (docs/assistant.md, "Rich answers"): ask "page:trip", "page:analysis" or "page:choice" in staging.
           const key = (question.match(/page:(trip|analysis|choice)/i)?.[1].toLowerCase() ?? 'trip') as keyof typeof UI_MOCKS
           send({ type: 'text', text: key === 'trip' ? 'Here is a three-day plan (mock numbers).' : key === 'analysis' ? 'November at a glance (mock numbers).' : 'Tell me what to try:' })
-          send({ type: 'tool', id: `u-${uid()}`, name: 'show_ui', input: UI_MOCKS[key] })
-          const id = (saved.parts[saved.parts.length - 1] as { id: string }).id
+          const id = `u-${uid()}`
+          send({ type: 'tool', id, name: 'show_ui', input: UI_MOCKS[key] })
           await sleep(300)
           send({ type: 'tool_result', id, error: false, output: JSON.stringify({ status: 'shown', title: UI_MOCKS[key].title }) })
           send({ type: 'text', text: key === 'choice' ? 'Press the button when it looks right.' : 'Tell me what to change.' })

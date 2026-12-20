@@ -8,7 +8,7 @@ export function allowedLink(raw: unknown): URL | null {
   try {
     const u = new URL(raw)
     if (u.protocol !== 'https:' || u.username || u.password || !HOSTS.includes(u.hostname)) return null
-    if (/(^|\.)google\.com$/.test(u.hostname) && !u.pathname.startsWith('/maps')) return null
+    if (u.hostname === 'www.google.com' && !u.pathname.startsWith('/maps')) return null
     return u
   } catch {
     return null
