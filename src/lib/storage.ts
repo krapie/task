@@ -10,7 +10,7 @@ const KEYS = {
 }
 
 type StoredTemplates = Record<Slot, Template[]>
-type StoredDailyEntry = { additions: Addition[]; completions: string[]; skips?: string[] }
+type StoredDailyEntry = { additions: Addition[]; completions: string[]; skips?: string[]; dayOff?: { reason: string } | null }
 type StoredDaily = Record<string, StoredDailyEntry>
 
 const DEFAULT_SETTINGS: Settings = { rotateHour: 6, rotateMinute: 0, keepBonus: false, workWeek: 'mon-fri' }
@@ -37,7 +37,7 @@ export interface SignedInCache {
   templates: StoredTemplates
   todos: TodoItem[]
   events: CalendarEvent[]
-  daily: Record<string, { completions: string[]; additions: Addition[]; eventCompletions: string[]; skips?: string[] }>
+  daily: Record<string, { completions: string[]; additions: Addition[]; eventCompletions: string[]; skips?: string[]; dayOff?: { reason: string } | null }>
 }
 const CACHE_DAYS = 7
 

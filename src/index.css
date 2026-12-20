@@ -1540,6 +1540,13 @@ a { color: var(--kp-fg); text-decoration: none; }
 .field-input:focus { border-color: var(--kp-border-strong); }
 .field-input[type="password"] { letter-spacing: 0.1em; }
 
+.modal-hint {
+  margin: 0;
+  font-size: var(--kp-text-xs);
+  color: var(--kp-fg-3);
+  line-height: 1.5;
+}
+
 .modal-error {
   font-size: var(--kp-text-xs);
   color: var(--kp-fg-2);

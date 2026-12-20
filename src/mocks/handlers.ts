@@ -295,6 +295,7 @@ function daily(slotDate: string): DailyData {
     additions: list(db.additions.filter((a) => a.slot_date === slotDate)),
     eventCompletions: [...db.eventCompletions].filter((k) => k.endsWith(`|${slotDate}`)).map((k) => k.split('|')[0]),
     skipIds: templates.filter((t) => t.skipped).map((t) => t.id),
+    dayOff: db.daysOff.has(slotDate) ? { reason: db.daysOff.get(slotDate) ?? '' } : null,
   }
 }
 
@@ -369,6 +370,14 @@ export const handlers: HttpHandler[] = [
     if (b.skipped) db.skips.add(key)
     else db.skips.delete(key)
     return ok({ ok: true })
+  }),
+  http.post('/api/daily/dayoff', async ({ request }) => {
+    const b = (await request.json()) as { slotDates: string[]; off: boolean; reason?: string }
+    for (const d of b.slotDates) {
+      if (b.off) db.daysOff.set(d, b.reason ?? '')
+      else db.daysOff.delete(d)
+    }
+    return ok({ ok: true, count: b.slotDates.length })
   }),
   http.get('/api/daily/:date', async ({ params }) => ok(daily(String(params.date)))),
 

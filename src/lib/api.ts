@@ -353,6 +353,8 @@ export const api = {
       req<{ ok: boolean; groupCompleted: string[] }>('POST', '/daily/toggle', { type: 'template', id: templateId, slotDate, completed }),
     skipTemplate: (templateId: string, slotDate: string, skipped: boolean) =>
       req<{ ok: boolean }>('POST', '/daily/skip', { id: templateId, slotDate, skipped }),
+    setDayOff: (slotDates: string[], off: boolean, reason?: string) =>
+      req<{ ok: boolean; count: number }>('POST', '/daily/dayoff', { slotDates, off, reason }),
     toggleAddition: (additionId: string, completed: boolean) =>
       req<void>('POST', '/daily/toggle', { type: 'addition', id: additionId, completed }),
     getAdditionsRange: (from: string, to: string) =>

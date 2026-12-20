@@ -9,6 +9,7 @@ export interface DayData {
   additions: Addition[]
   eventCompletions: string[]
   skips?: string[]
+  dayOff?: { reason: string } | null
 }
 
 export type TodayKind = 'event' | 'routine' | 'bonus' | 'todo'
@@ -45,7 +46,8 @@ export function slotDay(
   events: CalendarEvent[],
 ) {
   const d = day ?? { completions: [], additions: [], eventCompletions: [] }
-  const routines = (templates[slot] ?? []).filter(t => !d.skips?.includes(t.id))
+  // A day off hides every routine; bonus items and events stay.
+  const routines = d.dayOff ? [] : (templates[slot] ?? []).filter(t => !d.skips?.includes(t.id))
   const dayEvents = expandForDate(events, slotDate)
     .sort((a, b) => (a.time ?? '99:99').localeCompare(b.time ?? '99:99'))
   const done = routines.filter(t => d.completions.includes(t.id)).length

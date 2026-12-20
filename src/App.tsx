@@ -5,6 +5,7 @@ import { OverviewView } from './components/OverviewView'
 import { RoutineBoard } from './components/RoutineBoard'
 import { SettingsPanel, downloadExport } from './components/SettingsPanel'
 import { ImportModal } from './components/ImportModal'
+import { DayOffDialog } from './components/DayOffDialog'
 import { CalendarView } from './components/CalendarView'
 import { EventPanel } from './components/EventPanel'
 import { MailInbox } from './components/MailInbox'
@@ -51,6 +52,7 @@ interface SlotDailyData {
   additions: Addition[]
   eventCompletions: string[]
   skips?: string[]
+  dayOff?: { reason: string } | null
 }
 
 export default function App() {
@@ -95,6 +97,7 @@ export default function App() {
 
   const [selectedSlot, setSelectedSlot] = useState<Slot>(initialDay.slot)
   const [showImport, setShowImport] = useState(false)
+  const [dayOffOpen, setDayOffOpen] = useState(false)
 
   // Initial position comes from the hash, or the legacy ?tab=&mail= links in push notifications.
   const initialRoute = useRef(parseLocation()).current
@@ -328,10 +331,11 @@ export default function App() {
       const serverAdditions = d.additions
       const serverEventCompletions = d.eventCompletions ?? []
       const serverSkips = d.skipIds ?? []
+      const serverDayOff = d.dayOff ?? null
       setDailyData(prev => {
         const existing = prev[slotDate]
         if (!existing) {
-          return { ...prev, [slotDate]: { completions: serverCompletions, additions: serverAdditions, eventCompletions: serverEventCompletions, skips: serverSkips } }
+          return { ...prev, [slotDate]: { completions: serverCompletions, additions: serverAdditions, eventCompletions: serverEventCompletions, skips: serverSkips, dayOff: serverDayOff } }
         }
         const serverIds = new Set(serverAdditions.map(a => a.id))
         const localOnly = existing.additions.filter(a => !serverIds.has(a.id) && !a.id.startsWith('temp-'))
@@ -342,6 +346,7 @@ export default function App() {
             additions: [...serverAdditions, ...localOnly],
             eventCompletions: serverEventCompletions,
             skips: serverSkips,
+            dayOff: serverDayOff,
           },
         }
       })
@@ -734,6 +739,27 @@ export default function App() {
     if (!skipped && text) notify(`Hidden for today: "${text}"`, 'info', 6000, { label: 'Undo', run: () => { void latest.current.skipTemplate(id) } })
   }
 
+  // Day off: hide the routines of one or more slot dates. Bonus items, events and todos stay.
+  async function handleSetDayOff(calendarDates: string[], off: boolean, reason = '') {
+    const slotDates = [...new Set(calendarDates.map(d => getSlotDateForCalendarDate(d, settings.workWeek)))]
+    if (slotDates.length === 0) return
+    setDailyData(prev => {
+      const next = { ...prev }
+      for (const sd of slotDates) {
+        const base = prev[sd] ?? { completions: [], additions: [], eventCompletions: [] }
+        next[sd] = { ...base, dayOff: off ? { reason } : null }
+      }
+      return next
+    })
+    if (isAuth) {
+      await trackMutation(api.daily.setDayOff(slotDates, off, reason).catch(notifyError))
+    } else {
+      for (const sd of slotDates) storage.setDaily(sd, { ...storage.getDaily(sd), dayOff: off ? { reason } : null })
+    }
+    const n = slotDates.length
+    if (off) notify(n === 1 ? 'Day off set' : `${n} days off set`, 'info', 6000, { label: 'Undo', run: () => { void handleSetDayOff(calendarDates, false) } })
+  }
+
   async function handleLinkTemplate(id: string, targetId: string) {
     const updated = await api.templates.link(id, targetId).catch(() => null)
     if (!updated) return
@@ -1038,7 +1064,8 @@ export default function App() {
     completed: selectedDailyData.completions.includes(t.id),
     skipped: selectedDailyData.skips?.includes(t.id) ?? false,
   }))
-  const visibleTemplates = selectedTemplates.filter(t => !t.skipped)
+  const dayOff = selectedDailyData.dayOff ?? null
+  const visibleTemplates = dayOff ? [] : selectedTemplates.filter(t => !t.skipped)
 
   const boardDone = visibleTemplates.filter(t => t.completed).length
     + selectedDailyData.additions.filter(a => a.completed).length
@@ -1263,6 +1290,14 @@ export default function App() {
                     slotOrder={getSlotOrder(settings.workWeek)}
                   />
                   <button
+                    className={`icon-btn${dayOff ? ' icon-btn-active' : ''}`}
+                    onClick={() => setDayOffOpen(true)}
+                    aria-label="Day off"
+                    title="Day off"
+                  >
+                    <Icon name="sun" size={16} />
+                  </button>
+                  <button
                     className="icon-btn"
                     onClick={syncBoardData}
                     disabled={boardSyncing}
@@ -1302,6 +1337,8 @@ export default function App() {
                     onLinkTemplate={handleLinkTemplate}
                     onUnlinkTemplate={handleUnlinkTemplate}
                     isAuth={isAuth}
+                    dayOff={dayOff}
+                    onResumeDay={() => void handleSetDayOff([selectedSlotDate], false)}
                   />}
                 </div>
                 <div className="board-footer">
@@ -1390,6 +1427,14 @@ export default function App() {
       )}
 
       <ToastHost />
+      {dayOffOpen && (
+        <DayOffDialog
+          startDate={selectedSlotDate}
+          current={dayOff}
+          onClose={() => setDayOffOpen(false)}
+          onApply={(dates, off, reason) => { setDayOffOpen(false); void handleSetDayOff(dates, off, reason) }}
+        />
+      )}
       <DialogHost />
 
       {/* Bottom tab bar — mobile only: four everyday groups, the rest behind "More" (a lone leftover stays a tab) */}

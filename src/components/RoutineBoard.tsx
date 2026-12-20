@@ -31,6 +31,8 @@ interface RoutineBoardProps {
   onLinkTemplate: (id: string, targetId: string) => void
   onUnlinkTemplate: (id: string) => void
   isAuth: boolean
+  dayOff?: { reason: string } | null
+  onResumeDay?: () => void
 }
 
 // --- Date helpers for DatePicker ---
@@ -509,6 +511,8 @@ export function RoutineBoard({
   onLinkTemplate,
   onUnlinkTemplate,
   isAuth,
+  dayOff,
+  onResumeDay,
 }: RoutineBoardProps) {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [revealedId, setRevealedId] = useState<string | null>(null)
@@ -535,12 +539,23 @@ export function RoutineBoard({
 
   const todayStr = todayDateStr()
   const visibleTodos = isAuth ? todos.filter(t => !(t.completed && t.due_date && t.due_date < todayStr)) : []
-  const allEmpty = templates.length === 0 && additions.length === 0 && visibleTodos.length === 0 && calendarEvents.length === 0
+  const allEmpty = !dayOff && templates.length === 0 && additions.length === 0 && visibleTodos.length === 0 && calendarEvents.length === 0
 
   return (
     <div className="routine-col">
       <div className="task-scroll">
-        {templates.length > 0 && (
+        {dayOff && (
+          <div className="task-group">
+            <Empty
+              compact
+              icon="sun"
+              title={dayOff.reason ? `Day off · ${dayOff.reason}` : 'Day off'}
+              hint="Daily routines are hidden and not counted. Bonus items, events and todos stay."
+              action={onResumeDay ? { label: 'Resume this day', onClick: onResumeDay } : undefined}
+            />
+          </div>
+        )}
+        {!dayOff && templates.length > 0 && (
           <div className="task-group">
             <div className="section-label">Daily</div>
           {visibleCount > 0 ? (

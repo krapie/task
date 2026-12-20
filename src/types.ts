@@ -49,6 +49,7 @@ export interface DailyData {
   additions: Addition[]
   eventCompletions: string[]
   skipIds?: string[]
+  dayOff?: { reason: string } | null
 }
 
 export type Recurrence = 'weekly' | 'monthly' | 'yearly'

@@ -28,6 +28,7 @@ export const templates: Record<Slot, Template[]> = {
 }
 export const completions = new Set<string>() // `${templateId}|${slotDate}`
 export const skips = new Set<string>()
+export const daysOff = new Map<string, string>() // slotDate -> reason
 export const additions: Addition[] = [
   { id: 'a1', slot_date: day(), text: 'Renew passport (mock)', completed: false, created_at: Date.now() - 3_600_000 },
   { id: 'a2', slot_date: day(), text: 'Call the dentist (mock)', completed: true, created_at: Date.now() - 7_200_000 },

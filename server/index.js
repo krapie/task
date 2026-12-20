@@ -211,6 +211,11 @@ async function initDb() {
       slot_date TEXT NOT NULL,
       PRIMARY KEY (template_id, slot_date)
     );
+    CREATE TABLE IF NOT EXISTS day_skips (
+      slot_date TEXT PRIMARY KEY,
+      reason TEXT NOT NULL DEFAULT '',
+      created_at BIGINT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS settings (
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
@@ -657,9 +662,11 @@ app.get('/api/daily/:slotDate', auth, async (req, res) => {
   const { rows: skipRows } = await pool.query(
     'SELECT template_id FROM template_skips WHERE slot_date = $1', [slotDate]
   )
+  const { rows: [dayOff] } = await pool.query('SELECT reason FROM day_skips WHERE slot_date = $1', [slotDate])
   res.json({
     slotDate,
     slot,
+    dayOff: dayOff ? { reason: dayOff.reason } : null,
     templates: templates.map(t => ({ ...t, completed: completedIds.has(t.id) })),
     completionIds: completionRows.map(r => r.template_id),
     additions,
@@ -678,6 +685,38 @@ app.post('/api/daily/skip', auth, async (req, res) => {
     await pool.query('DELETE FROM template_skips WHERE template_id = $1 AND slot_date = $2', [id, slotDate])
   }
   res.json({ ok: true })
+})
+
+// Days off (vacation): the routines of a slot date are hidden and not counted. Bonus items, events and todos stay.
+// Keyed by slot date like completions and skips; the client turns a calendar range into slot dates.
+const DAY_OFF_MAX = 60
+app.get('/api/daily-off', auth, async (req, res) => {
+  const { from, to } = req.query
+  if (!DATE_RE.test(from ?? '') || !DATE_RE.test(to ?? '')) return res.status(400).json({ error: 'from and to (YYYY-MM-DD) required' })
+  const { rows } = await pool.query(
+    'SELECT slot_date, reason FROM day_skips WHERE slot_date >= $1 AND slot_date <= $2 ORDER BY slot_date', [from, to]
+  )
+  res.json(rows)
+})
+
+app.post('/api/daily/dayoff', auth, async (req, res) => {
+  const { slotDates, off, reason } = req.body ?? {}
+  if (!Array.isArray(slotDates) || slotDates.length === 0 || slotDates.length > DAY_OFF_MAX
+    || !slotDates.every(d => typeof d === 'string' && DATE_RE.test(d))) {
+    return res.status(400).json({ error: `slotDates: 1-${DAY_OFF_MAX} dates (YYYY-MM-DD) required` })
+  }
+  const dates = [...new Set(slotDates)]
+  if (off) {
+    const text = typeof reason === 'string' ? reason.trim().slice(0, 100) : ''
+    await pool.query(
+      `INSERT INTO day_skips (slot_date, reason, created_at) SELECT d, $2, $3 FROM unnest($1::text[]) AS d
+       ON CONFLICT (slot_date) DO UPDATE SET reason = EXCLUDED.reason`,
+      [dates, text, Date.now()]
+    )
+  } else {
+    await pool.query('DELETE FROM day_skips WHERE slot_date = ANY($1::text[])', [dates])
+  }
+  res.json({ ok: true, count: dates.length })
 })
 
 app.post('/api/daily/additions', auth, async (req, res) => {
@@ -884,6 +923,7 @@ app.post('/api/import', auth, async (req, res) => {
       await client.query('DELETE FROM templates')
       await client.query('DELETE FROM template_completions')
       await client.query('DELETE FROM template_skips')
+      await client.query('DELETE FROM day_skips')
     }
     for (const slot of VALID) {
       for (const t of data.templates[slot] ?? []) {
@@ -1094,6 +1134,10 @@ async function checkAndPushTasks() {
 
     const { slot, slotDate } = activeSlotInfo(tz, rotateHour, rotateMinute, workWeek)
 
+    // A day off has no routines to remind of (bonus items, events and todos still count)
+    const { rows: offRows } = await pool.query('SELECT 1 FROM day_skips WHERE slot_date = $1', [slotDate])
+    const isDayOff = offRows.length > 0
+
     // Incomplete routine templates for this slot
     const { rows: templates } = await pool.query(`
       SELECT t.id, t.text FROM templates t
@@ -1133,7 +1177,7 @@ async function checkAndPushTasks() {
       [slotDate]
     )
 
-    const all = [...templates, ...additions, ...events, ...todos]
+    const all = [...(isDayOff ? [] : templates), ...additions, ...events, ...todos]
     if (all.length === 0) return
 
     // Format: "Walk · Workout · Read · +N more"
