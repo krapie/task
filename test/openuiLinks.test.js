@@ -7,7 +7,7 @@ test('only https links to a map or this site are opened', () => {
   assert.ok(allowedLink('https://maps.app.goo.gl/x'))
   assert.ok(allowedLink('https://www.google.com/maps/search/cafe'))
   assert.ok(allowedLink('https://task.kevinprk.com/'))
-  for (const u of ['http://maps.app.goo.gl/x', 'https://www.google.com/search?q=a', 'javascript:alert(1)', 'https://evil.example/', 'https://maps.app.goo.gl.evil.example/', 42, null, '']) assert.equal(allowedLink(u), null, String(u))
+  for (const u of ['https://naver.me/abc', 'https://goo.gl/x', 'https://paste.kevinprk.com/x', 'https://maps.app.goo.gl@evil.example/', 'http://maps.app.goo.gl/x', 'https://www.google.com/search?q=a', 'javascript:alert(1)', 'https://evil.example/', 'https://maps.app.goo.gl.evil.example/', 42, null, '']) assert.equal(allowedLink(u), null, String(u))
 })
 
 test('form state becomes plain { field: value } lines for the assistant', () => {

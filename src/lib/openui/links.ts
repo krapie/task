@@ -1,14 +1,15 @@
-// Where a drawn page may send the owner. The operator refuses any other link when the model writes the page
-// (apps/operator src/ui-tool.js, URL_HOSTS): change the two together. This is the second check, at the click.
-const HOSTS = ['www.google.com', 'maps.google.com', 'maps.app.goo.gl', 'goo.gl', 'map.naver.com', 'm.place.naver.com', 'naver.me', 'place.map.kakao.com', 'kevinprk.com']
+// Where a drawn page may send the owner: these exact hosts over https (no shortener, no wildcard subdomain), Google only for its maps.
+// The operator refuses any other link when the model writes the page (apps/operator src/ui-tool.js, URL_HOSTS and linkAllowed):
+// change the two together. This is the second check, at the click.
+const HOSTS = ['www.google.com', 'maps.google.com', 'maps.app.goo.gl', 'map.naver.com', 'm.place.naver.com', 'place.map.kakao.com', 'kevinprk.com', 'task.kevinprk.com']
 
 export function allowedLink(raw: unknown): URL | null {
   if (typeof raw !== 'string') return null
   try {
     const u = new URL(raw)
-    if (u.protocol !== 'https:') return null
+    if (u.protocol !== 'https:' || u.username || u.password || !HOSTS.includes(u.hostname)) return null
     if (/(^|\.)google\.com$/.test(u.hostname) && !u.pathname.startsWith('/maps')) return null
-    return HOSTS.some(h => u.hostname === h || u.hostname.endsWith(`.${h}`)) ? u : null
+    return u
   } catch {
     return null
   }
