@@ -709,7 +709,7 @@ app.post('/api/daily/dayoff', auth, async (req, res) => {
   if (off) {
     const text = typeof reason === 'string' ? reason.trim().slice(0, 100) : ''
     await pool.query(
-      `INSERT INTO day_skips (slot_date, reason, created_at) SELECT d, $2, $3 FROM unnest($1::text[]) AS d
+      `INSERT INTO day_skips (slot_date, reason, created_at) SELECT d, $2::text, $3::bigint FROM unnest($1::text[]) AS d
        ON CONFLICT (slot_date) DO UPDATE SET reason = EXCLUDED.reason`,
       [dates, text, Date.now()]
     )
