@@ -120,3 +120,81 @@ test('one waiting Naver job per shop; the push names the booked day; one person'
   assert.throws(() => jobFromInput({ ...naver, party: 2 }, DOMAINS, NOW), /one person/)
   assert.match(pushFor({ shop_name: '노오 룸', date: '2026-12-08', party: 1, options: { max_amount_krw: 1 }, result: { date: '2027-01-08', time: '18:00' } }, 'succeeded').body, /^2027-01-08 18:00/)
 })
+
+// ── a reservation watch (2026-12-20) ──
+import { WATCH_COOLDOWN_MS, WATCH_MAX_DATES, lostRaceDetail, hitsIn, holdJobFrom, holdPush, mayOffer, urlOnDomains, watchFromInput } from '../server/reservations.js'
+
+const WNOW = new Date('2026-12-20T03:00:00Z') // 12:00 KST
+const ctDomains = ['catchtable.co.kr']
+const wbody = { shop_name: '딘타이펑 롯데월드몰점', shop_url: 'https://app.catchtable.co.kr/ct/shop/dintaipeong_lwm?personCount=1&date=261224', party: 2, dates: ['2026-12-26', '2026-12-24'], from_time: '18:00', to_time: '20:30' }
+
+test('watchFromInput: a Catch Table shop, sorted days, the address cleaned, an end date', () => {
+  const w = watchFromInput(wbody, ctDomains, WNOW)
+  assert.equal(w.shop_url, 'https://app.catchtable.co.kr/ct/shop/dintaipeong_lwm')
+  assert.deepEqual(w.dates, ['2026-12-24', '2026-12-26'])
+  assert.equal(w.expires_on, '2026-12-26')
+  assert.equal(w.mode, 'live')
+  assert.equal(watchFromInput({ ...wbody, mode: 'dry_run' }, ctDomains, WNOW).mode, 'dry_run')
+})
+
+test('watchFromInput: refuses what is outside the limits', () => {
+  const bad = (patch, re) => assert.throws(() => watchFromInput({ ...wbody, ...patch }, ctDomains, WNOW), re)
+  bad({ shop_url: 'https://app.catchtable.co.kr/ct/search' }, /shop page/)
+  bad({ shop_url: 'http://app.catchtable.co.kr/ct/shop/x' }, /https/)
+  bad({ shop_url: 'https://example.com/ct/shop/x' }, /site list/)
+  bad({ party: 7 }, /party/)
+  bad({ dates: [] }, /dates/)
+  bad({ dates: Array.from({ length: WATCH_MAX_DATES + 1 }, (_, i) => `2026-12-${String(21 + i).padStart(2, '0')}`) }, /dates/)
+  bad({ dates: ['2026-12-19'] }, /past/)
+  bad({ dates: ['2026-12-31', '2027-03-01'] }, /ahead/)
+  bad({ dates: ['2026-02-30'] }, /calendar day/)
+  bad({ from_time: '25:00' }, /HH:MM/)
+  bad({ from_time: '21:00', to_time: '20:00' }, /before/)
+  assert.throws(() => watchFromInput(wbody, ['naver.com'], WNOW), /site list/)
+})
+
+test('watchFromInput: a watch ends at its last day, at most 14 days from now', () => {
+  assert.equal(watchFromInput({ ...wbody, dates: ['2027-01-20'] }, ctDomains, WNOW).expires_on, '2027-01-03')
+})
+
+test('hitsIn: only enabled slots inside the time window', () => {
+  const labelTime = (l) => ({ '오후 6:00': '18:00', '오후 7:00': '19:00', '오후 9:00': '21:00' })[l] ?? null
+  const slots = [{ label: '오후 6:00', enabled: false }, { label: '오후 7:00', enabled: true }, { label: '오후 9:00', enabled: true }, { label: '??', enabled: true }]
+  assert.deepEqual(hitsIn({ from_time: '18:00', to_time: '20:30' }, '2026-12-24', slots, labelTime), ['19:00'])
+})
+
+test('mayOffer: the same day and time is not offered again within the cooldown', () => {
+  const now = Date.parse('2026-12-20T03:00:00Z')
+  const notified = { '2026-12-24 19:00': new Date(now - 10 * 60_000).toISOString() }
+  assert.equal(mayOffer(notified, '2026-12-24', '19:00', now), false)
+  assert.equal(mayOffer(notified, '2026-12-24', '19:30', now), true)
+  assert.equal(mayOffer(notified, '2026-12-24', '19:00', now + WATCH_COOLDOWN_MS), true)
+  assert.equal(mayOffer({}, '2026-12-24', '19:00', now), true)
+})
+
+test('holdJobFrom: starts now, one slot, a hold, the watch\'s mode; the push names the minutes left', () => {
+  const w = { id: 'w1', ...watchFromInput(wbody, ctDomains, WNOW) }
+  const j = holdJobFrom(w, '2026-12-24', '19:00', WNOW)
+  assert.equal(j.fire_at, WNOW.toISOString())
+  assert.equal(j.open_time, '12:00')
+  assert.deepEqual(j.slots, ['19:00'])
+  assert.deepEqual(j.options, { hold: true, watch_id: 'w1' })
+  assert.equal(j.mode, 'live')
+  const p = holdPush({ shop_name: j.shop_name, date: j.date, slots: j.slots, party: j.party }, Date.now() + 5 * 60_000)
+  assert.match(p.body, /12\/24 19:00 2명 · 5분/)
+})
+
+test('urlOnDomains: https on a listed site only', () => {
+  assert.equal(urlOnDomains('https://app.catchtable.co.kr/ct/shop/x', ctDomains), true)
+  assert.equal(urlOnDomains('http://app.catchtable.co.kr/ct/shop/x', ctDomains), false)
+  assert.equal(urlOnDomains('https://evil.com/', ctDomains), false)
+})
+
+test('lostRaceDetail: someone else was faster or the shop queued; other failures are not a race', () => {
+  assert.equal(lostRaceDetail('the table could not be held: every approved slot was taken'), true)
+  assert.equal(lostRaceDetail('the table could not be held: the shop shows no slot to book (sold out, or no online reservation that day)'), true)
+  assert.equal(lostRaceDetail('the table could not be held: no approved slot button appeared'), true)
+  assert.equal(lostRaceDetail('the table could not be held: no reserve button after the slot'), false)
+  assert.equal(lostRaceDetail('the table could not be held: the page is set to "내일 (토) · 1명", not 2 people'), false)
+  assert.equal(lostRaceDetail(undefined), false)
+})

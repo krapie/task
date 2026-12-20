@@ -2,8 +2,9 @@
 // Anything under /api without a handler returns 501 "not mocked" so a gap is visible in the UI.
 // Not mocked yet: the finance import details (a passkey step-up tab). The assistant's chats are kept in memory (convs below) and its answers are scripted (see assistantChat).
 import { delay, http, HttpResponse, type HttpHandler } from 'msw'
-import type { ReservationJob, AssistantTurn, DailyData, GoalCategory, GoalItem, MailThread, Slot, TemplateWithState } from '../types'
+import type { ReservationJob, ReservationWatch, WatchInput, AssistantTurn, DailyData, GoalCategory, GoalItem, MailThread, Slot, TemplateWithState } from '../types'
 import * as db from './db'
+import { heldNow } from '../components/AssistantTools'
 
 // Read once at load: the app rewrites the URL to its #/ route after the first render, which drops the query.
 const initialQuery = new URLSearchParams(location.search)
@@ -170,10 +171,17 @@ const reservations: ReservationJob[] = [
     attempts: [{ at: hAgo(3), kind: 'open', note: 'started 40 ms after the opening' }, { at: hAgo(2.99), kind: 'queue_join' }, { at: hAgo(2.8), kind: 'queue_enter' }, { at: hAgo(2.79), kind: 'picked', note: '2027-01-08 18:00' }, { at: hAgo(2.78), kind: 'form' }, { at: hAgo(2.77), kind: 'gate', note: '2027-01-08 18:00 550000 KRW' }], created_at: hAgo(5) },
 ]
 const kstDay = (d: Date) => new Date(d.getTime() + 9 * 3600_000).toISOString().slice(0, 10)
+// A table the watch found and holds at the booking form until the owner taps Confirm (30 minutes here, so a staging look does not run out).
+const heldDay = kstDay(new Date(Date.now() + 3 * 86_400_000))
+reservations.unshift({ id: 'rv-held', shop_name: '딘타이펑 롯데월드몰점', shop_url: 'https://app.catchtable.co.kr/ct/shop/dintaipeong_lwm', party: 2, slots: ['19:00'], open_time: '12:00', date: heldDay, mode: 'live', options: { hold: true, watch_id: 'wt-seed-0' }, fire_at: new Date(Date.now() - 60_000).toISOString(), state: 'running',
+  result: { holding_until: new Date(Date.now() + 30 * 60_000).toISOString() }, attempts: [{ at: hAgo(0.02), kind: 'prepare', note: 'hold: a free table was seen' }, { at: hAgo(0.015), kind: 'open', note: 'hold started 800 ms after the watch saw it' }, { at: hAgo(0.012), kind: 'hold', note: 'the form for 19:00 waits for the owner' }], created_at: hAgo(0.02) })
+const watches: ReservationWatch[] = [
+  { id: 'wt-seed-0', shop_name: '딘타이펑 롯데월드몰점', shop_url: 'https://app.catchtable.co.kr/ct/shop/dintaipeong_lwm', party: 2, dates: [heldDay, kstDay(new Date(Date.now() + 4 * 86_400_000))], from_time: '18:00', to_time: '20:30', mode: 'live', state: 'active', expires_on: kstDay(new Date(Date.now() + 4 * 86_400_000)), last_checked_at: hAgo(0.05), last_note: `${heldDay.slice(5)} AVAILABLE free 19:00; ${kstDay(new Date(Date.now() + 4 * 86_400_000)).slice(5)} CLOSED`, hits: 1, created_at: hAgo(26) },
+]
 
 // The operator routes a new chat by its first question (keyword rule); unclear goes to personal.
 const mockRoute = (q: string): 'assistant' | 'personal' =>
-  /mail|inbox|reply|event|todo|remind|book|reserve|order|table|coupang|쿠팡|메일|일정|예약|주문|로그인|sign in|site|사이트/i.test(q) && !/spend|spent|sleep|health|stock|market|note|지출|건강|자산/i.test(q) ? 'assistant' : 'personal'
+  /mail|inbox|reply|event|todo|remind|book|reserve|order|table|cancellation|coupang|쿠팡|메일|일정|예약|주문|빈자리|로그인|sign in|site|사이트/i.test(q) && !/spend|spent|sleep|health|stock|market|note|지출|건강|자산/i.test(q) ? 'assistant' : 'personal'
 
 function assistantChat({ request }: { request: Request }) {
   return request.json().then((b) => {
@@ -218,6 +226,13 @@ function assistantChat({ request }: { request: Request }) {
             send({ type: 'tool_result', id: 'l2', error: false, output: JSON.stringify({ site: site.label, sign_in: 'signed_in' }) })
             send({ type: 'text', text: 'You are signed in to Catch Table; I recorded it.' })
           } else send({ type: 'text', text: 'Okay, I did not continue with Catch Table.' })
+        } else if (profile === 'assistant' && /cancellation|빈자리|자리 나|watch the table|table watch/i.test(question)) {
+          send({ type: 'text', text: '라 쿠치나 청담점은 지금 모두 마감입니다. 취소 자리를 지켜보는 감시를 제안합니다.' })
+          const prop = { status: 'proposed', shop_name: '라 쿠치나 청담점', shop_url: 'https://app.catchtable.co.kr/ct/shop/la_cucina_cheongdam', party: 2, dates: [kstDay(new Date(Date.now() + 6 * 86_400_000)), kstDay(new Date(Date.now() + 7 * 86_400_000))], from_time: '18:00', to_time: '20:30', mode: 'live', note: 'Waiting for the owner to approve the card.' }
+          send({ type: 'tool', id: 'w1', name: 'propose_watch', input: prop })
+          await sleep(300)
+          send({ type: 'tool_result', id: 'w1', error: false, output: JSON.stringify(prop) })
+          send({ type: 'text', text: '카드를 승인하면 5분마다 확인하고, 자리가 나면 예약 화면까지 잡아 두고 알려 드립니다. 확정은 직접 누르셔야 하고 결제는 없습니다.' })
         } else if (profile === 'assistant' && /네이버|naver|노오/i.test(question)) {
           const prop = { status: 'proposed', shop_name: '노오 룸', shop_url: 'https://m.booking.naver.com/booking/13/bizes/1523139/items/7531097', party: 1, slots: [], open_time: '21:00', mode: 'live', product: '시그니처 이미지 컨설팅 ( 이론+실습 )', max_amount_krw: 550000, fallback_urls: ['https://m.booking.naver.com/booking/13/bizes/1523139/items/7575706'] }
           send({ type: 'tool', id: 'rn1', name: 'propose_reservation', input: prop })
@@ -530,6 +545,28 @@ export const handlers: HttpHandler[] = [
     if (!j || !['scheduled', 'preparing', 'running'].includes(j.state)) return HttpResponse.json({ error: 'not found or already finished' }, { status: 409 })
     j.state = 'cancelled'
     j.result = { detail: 'cancelled by the owner' }
+    return ok({ ok: true })
+  }),
+  http.post('/api/assistant/reservations/:id/confirm', async ({ params }) => {
+    const j = reservations.find((r) => r.id === params.id)
+    if (!j || !heldNow(j)) return HttpResponse.json({ error: 'nothing is held for you to confirm (it ran out, was confirmed, or was cancelled)' }, { status: 409 })
+    j.result = { ...j.result, owner_confirmed_at: new Date().toISOString() }
+    setTimeout(() => { j.state = 'succeeded'; j.result = { ...j.result, time: j.slots[0], booking_number: '1411126001', detail: 'booked' } }, 1500)
+    return ok({ ok: true })
+  }),
+  http.get('/api/assistant/reservation-watches', async () => ok({ watches })),
+  http.post('/api/assistant/reservation-watches', async ({ request }) => {
+    const b = (await request.json()) as WatchInput
+    if (watches.some((w) => w.state === 'active' && w.shop_url === b.shop_url)) return HttpResponse.json({ error: 'that shop is already watched' }, { status: 409 })
+    const dates = [...b.dates].sort()
+    const w: ReservationWatch = { id: `wt-${uid()}`, shop_name: b.shop_name, shop_url: b.shop_url, party: b.party, dates, from_time: b.from_time, to_time: b.to_time, mode: b.mode ?? 'live', state: 'active', expires_on: dates[dates.length - 1], last_checked_at: null, last_note: '', hits: 0, created_at: new Date().toISOString() }
+    watches.unshift(w)
+    return HttpResponse.json({ watch: w }, { status: 201 })
+  }),
+  http.delete('/api/assistant/reservation-watches/:id', async ({ params }) => {
+    const w = watches.find((x) => x.id === params.id)
+    if (!w || w.state !== 'active') return HttpResponse.json({ error: 'no such active watch' }, { status: 404 })
+    w.state = 'cancelled'
     return ok({ ok: true })
   }),
   http.get('/api/assistant/approval', async () => ok({ approval: approvals[0] ?? null, approvals })),

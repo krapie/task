@@ -286,9 +286,9 @@ export interface BrowserSite { id: string; label: string; url: string; domains: 
 // A scheduled reservation the owner approved: the operator runs it at the opening time (Catch Table, nothing paid).
 export type ReservationState = 'scheduled' | 'preparing' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'expired' | 'dry_run_done' | 'needs_owner'
 export interface ReservationAttempt { at: string; kind: string; note?: string }
-export interface ReservationJob { id: string; shop_name: string; shop_url: string; party: number; slots: string[]; open_time: string; date: string; mode: 'live' | 'dry_run' | 'live_force'; fire_at: string; state: ReservationState; result: { detail?: string; date?: string; time?: string; booking_number?: string; conversation_id?: string }; attempts: ReservationAttempt[]; created_at: string; options?: ReservationOptions }
+export interface ReservationJob { id: string; shop_name: string; shop_url: string; party: number; slots: string[]; open_time: string; date: string; mode: 'live' | 'dry_run' | 'live_force'; fire_at: string; state: ReservationState; result: { detail?: string; date?: string; time?: string; booking_number?: string; conversation_id?: string; holding_until?: string; owner_confirmed_at?: string }; attempts: ReservationAttempt[]; created_at: string; options?: ReservationOptions }
 // Naver booking only: the menu item, the largest amount that may be paid, other items of the shop, the days to accept.
-export interface ReservationOptions { product?: string; max_amount_krw?: number; fallback_urls?: string[]; from_date?: string; to_date?: string }
+export interface ReservationOptions { product?: string; max_amount_krw?: number; fallback_urls?: string[]; from_date?: string; to_date?: string; hold?: boolean; watch_id?: string }
 export interface ReservationInput extends ReservationOptions { shop_name: string; shop_url: string; party: number; slots: string[]; open_time: string; date?: string; mode?: 'live' | 'dry_run' }
 export interface BrowserSiteInput { label: string; url: string; domains?: string[]; login_domains?: string[]; note?: string; quick_link?: boolean; created_by?: 'assistant' }
 // The live view: a JPEG (base64) whenever the page changes, and the page's address and title when they change.
@@ -368,3 +368,9 @@ export interface TraderSummary {
   checks: { id: string; status: 'ok' | 'info' | 'warn' | 'bad' }[]
   verdict: { level: 'clear' | 'attention' | 'bad'; bad: number; warn: number }
 }
+
+// A reservation watch the owner approved: the operator looks at a full Catch Table shop's free slots about every 5 minutes and, when one inside
+// the window is free, holds the booking form for the owner, whose tap books it.
+export type WatchState = 'active' | 'done' | 'expired' | 'cancelled' | 'stopped'
+export interface ReservationWatch { id: string; shop_name: string; shop_url: string; party: number; dates: string[]; from_time: string; to_time: string; mode: 'live' | 'dry_run'; state: WatchState; expires_on: string; last_checked_at: string | null; last_note: string; hits: number; created_at: string }
+export interface WatchInput { shop_name: string; shop_url: string; party: number; dates: string[]; from_time: string; to_time: string; mode?: 'live' | 'dry_run' }

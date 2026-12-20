@@ -129,7 +129,28 @@ async function initReservations() {
       note TEXT NOT NULL DEFAULT '',
       created_by TEXT NOT NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )
+    );
+    CREATE TABLE IF NOT EXISTS reservation_watches (
+      id TEXT PRIMARY KEY,
+      shop_name TEXT NOT NULL,
+      shop_url TEXT NOT NULL,
+      party INTEGER NOT NULL,
+      dates TEXT[] NOT NULL,
+      from_time TEXT NOT NULL,
+      to_time TEXT NOT NULL,
+      mode TEXT NOT NULL DEFAULT 'live',
+      state TEXT NOT NULL DEFAULT 'active',
+      expires_on TEXT NOT NULL,
+      last_checked_at TIMESTAMPTZ,
+      last_note TEXT NOT NULL DEFAULT '',
+      hits INTEGER NOT NULL DEFAULT 0,
+      notified JSONB NOT NULL DEFAULT '{}',
+      failures INTEGER NOT NULL DEFAULT 0,
+      created_by TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    ALTER TABLE reservation_watches ADD COLUMN IF NOT EXISTS failures INTEGER NOT NULL DEFAULT 0;
+    CREATE INDEX IF NOT EXISTS reservation_watches_state ON reservation_watches (state)
   `)
 }
 
@@ -2187,6 +2208,46 @@ app.delete('/api/assistant/reservation-series/:id', stepUpAuth, async (req, res)
   res.json({ ok: true })
 })
 
+// ── Reservation watches (2026-12-20; reservations.js "A reservation watch") ──────────────────────────────────────────────
+const watchView = r => ({ id: r.id, shop_name: r.shop_name, shop_url: r.shop_url, party: r.party, dates: r.dates, from_time: r.from_time, to_time: r.to_time, mode: r.mode, state: r.state, expires_on: r.expires_on, last_checked_at: r.last_checked_at, last_note: r.last_note, hits: r.hits, created_by: r.created_by, created_at: r.created_at })
+
+app.get('/api/assistant/reservation-watches', stepUpAuth, async (_req, res) => {
+  const { rows } = await pool.query('SELECT * FROM reservation_watches ORDER BY created_at DESC LIMIT 10')
+  res.json({ watches: rows.map(watchView) })
+})
+
+app.post('/api/assistant/reservation-watches', stepUpAuth, async (req, res) => {
+  let w
+  try { w = watchFromInput(req.body, allowedDomains((await listSites()).filter(s => s.enabled))) } catch (err) { return badSite(res, err) }
+  const act = (await pool.query("SELECT shop_url FROM reservation_watches WHERE state = 'active'")).rows
+  if (act.length >= WATCH_MAX_ACTIVE) return res.status(400).json({ error: `at most ${WATCH_MAX_ACTIVE} watches at once` })
+  if (act.some(a => a.shop_url === w.shop_url)) return res.status(409).json({ error: 'that shop is already watched' })
+  const id = randomUUID()
+  await pool.query('INSERT INTO reservation_watches (id, shop_name, shop_url, party, dates, from_time, to_time, mode, expires_on, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)', [id, w.shop_name, w.shop_url, w.party, w.dates, w.from_time, w.to_time, w.mode, w.expires_on, req.user.username])
+  await audit(`reservation_watch_add:${id}`, req)
+  res.status(201).json({ watch: watchView((await pool.query('SELECT * FROM reservation_watches WHERE id = $1', [id])).rows[0]) })
+})
+
+app.delete('/api/assistant/reservation-watches/:id', stepUpAuth, async (req, res) => {
+  const { rowCount } = await pool.query("UPDATE reservation_watches SET state = 'cancelled', last_note = 'cancelled by the owner' WHERE id = $1 AND state = 'active'", [String(req.params.id).slice(0, 40)])
+  if (!rowCount) return res.status(404).json({ error: 'no such active watch' })
+  await audit(`reservation_watch_cancel:${req.params.id}`, req)
+  res.json({ ok: true })
+})
+
+// The owner's tap on a held form: only this lets the gate open for the final click (operator reservation-plan.js, checkConfirm).
+app.post('/api/assistant/reservations/:id/confirm', stepUpAuth, async (req, res) => {
+  const id = String(req.params.id).slice(0, 40)
+  const upd = (await pool.query(
+    `UPDATE reservation_jobs SET result = result || jsonb_build_object('owner_confirmed_at', to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
+     WHERE id = $1 AND state = 'running' AND options @> '{"hold":true}'::jsonb AND result ? 'holding_until' AND NOT (result ? 'owner_confirmed_at')
+       AND (result->>'holding_until')::timestamptz > NOW() RETURNING id`, [id],
+  )).rows[0]
+  if (!upd) return res.status(409).json({ error: 'nothing is held for you to confirm (it ran out, was confirmed, or was cancelled)' })
+  await audit(`reservation_hold_confirm:${id}`, req)
+  res.json({ ok: true })
+})
+
 app.post('/api/assistant/reservations', stepUpAuth, async (req, res) => {
   let j
   try { j = jobFromInput(req.body, allowedDomains((await listSites()).filter(s => s.enabled))) } catch (err) { return badSite(res, err) }
@@ -2212,6 +2273,66 @@ app.delete('/api/assistant/reservations/:id', stepUpAuth, async (req, res) => {
   await audit(`assistant_reservation_cancel:${req.params.id}`, req)
   if (row.state === 'needs_owner') sendPushToAll({ ...pushFor(row, 'needs_owner'), tag: 'reservation', url: '/#/assistant' }).catch(err => console.error(`reservation push: ${err.message}`))
   res.json({ ok: true, state: row.state })
+})
+
+// For the operator: the active watches (a watch past its last day ends here), what it saw, and a hit, which makes the hold job.
+app.get('/internal/assistant/reservation-watches', operatorAuth, async (_req, res) => {
+  await pool.query("UPDATE reservation_watches SET state = 'expired', last_note = 'its last day has passed' WHERE state = 'active' AND expires_on < $1", [kstDate()])
+  const { rows } = await pool.query("SELECT * FROM reservation_watches WHERE state = 'active' ORDER BY created_at")
+  res.json({ watches: rows.map(r => ({ ...watchView(r), notified: r.notified })) })
+})
+
+app.post('/internal/assistant/reservation-watches/:id/checked', operatorAuth, async (req, res) => {
+  const note = String(req.body?.note ?? '').slice(0, 200)
+  const { rowCount } = await pool.query("UPDATE reservation_watches SET last_checked_at = NOW(), last_note = $2 WHERE id = $1 AND state = 'active'", [String(req.params.id).slice(0, 40), note])
+  // A heads-up for the owner (the watch cannot hold a table while Catch Table is signed out); one tag, so a repeat replaces the earlier one.
+  if (rowCount && typeof req.body?.notify === 'string' && req.body.notify) sendPushToAll({ title: '예약 감시에 확인이 필요합니다', body: req.body.notify.slice(0, 200), tag: 'reservation-watch', url: '/#/assistant' }).catch(err => console.error(`watch push: ${err.message}`))
+  res.status(rowCount ? 200 : 404).json({ ok: !!rowCount })
+})
+
+app.post('/internal/assistant/reservation-watches/:id/hit', operatorAuth, async (req, res) => {
+  const id = String(req.params.id).slice(0, 40)
+  const { date, time } = req.body ?? {}
+  const client = await pool.connect()
+  try {
+    await client.query('BEGIN')
+    const w = (await client.query("SELECT * FROM reservation_watches WHERE id = $1 AND state = 'active' FOR UPDATE", [id])).rows[0]
+    if (!w) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'no such active watch' }) }
+    if (!w.dates.includes(String(date)) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(time)) || time < w.from_time || time > w.to_time) { await client.query('ROLLBACK'); return res.status(400).json({ error: 'that day and time are not in the watch' }) }
+    if (!mayOffer(w.notified, date, time)) { await client.query('ROLLBACK'); return res.json({ skipped: 'cooldown' }) }
+    if (!urlOnDomains(w.shop_url, allowedDomains((await listSites()).filter(s => s.enabled)))) { await client.query('ROLLBACK'); return res.json({ skipped: 'site is off' }) }
+    // One browser: while any job is waiting or running the hold waits for the next look.
+    const busy = (await client.query('SELECT 1 FROM reservation_jobs WHERE state = ANY($1) LIMIT 1', [RESERVATION_ACTIVE])).rowCount
+    if (busy) { await client.query('ROLLBACK'); return res.json({ skipped: 'busy' }) }
+    const j = holdJobFrom(w, String(date), String(time))
+    const jobId = randomUUID()
+    await client.query('INSERT INTO reservation_jobs (id, shop_name, shop_url, party, slots, open_time, date, fire_at, mode, created_by, options) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)', [jobId, j.shop_name, j.shop_url, j.party, j.slots, j.open_time, j.date, j.fire_at, j.mode, w.created_by, JSON.stringify(j.options)])
+    await client.query("UPDATE reservation_watches SET hits = hits + 1, notified = notified || jsonb_build_object($2::text, to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')) WHERE id = $1", [id, `${date} ${time}`])
+    await client.query('COMMIT')
+    await audit(`reservation_watch_hit:${id}:${jobId}`, req)
+    res.status(201).json({ job_id: jobId })
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {})
+    console.error(`reservation watch hit: ${err.message}`)
+    res.status(500).json({ error: 'could not make the hold' })
+  } finally {
+    client.release()
+  }
+})
+
+// The operator holds a form open and asks the owner (a push); the tap is POST /api/assistant/reservations/:id/confirm.
+app.post('/internal/assistant/reservations/:id/hold', operatorAuth, async (req, res) => {
+  const until = Number(req.body?.until)
+  if (!Number.isFinite(until) || until < Date.now() || until > Date.now() + 15 * 60_000) return res.status(400).json({ error: 'until: a time within 15 minutes' })
+  const row = (await pool.query(
+    `UPDATE reservation_jobs SET result = result || jsonb_build_object('holding_until', $2::text) WHERE id = $1 AND state = 'running' AND options @> '{"hold":true}'::jsonb RETURNING *`,
+    [String(req.params.id).slice(0, 40), new Date(until).toISOString()],
+  )).rows[0]
+  if (!row) return res.status(409).json({ error: 'not a running hold' })
+  await audit(`reservation_hold:${row.id}`, req)
+  if (row.options?.watch_id) await pool.query('UPDATE reservation_watches SET failures = 0 WHERE id = $1', [row.options.watch_id]).catch(() => {}) // the watch works: an earlier miss no longer counts
+  sendPushToAll({ ...holdPush(row, until), tag: 'reservation-hold', url: '/#/assistant' }).catch(err => console.error(`hold push: ${err.message}`))
+  res.json({ ok: true })
 })
 
 // For the operator: the jobs still to run, one job, and the state changes it reports (task-api sends the owner's push when one ends).
@@ -2241,7 +2362,23 @@ app.post('/internal/assistant/reservations/:id/state', operatorAuth, async (req,
   )).rows[0]
   if (!upd) return res.status(409).json({ error: 'the job changed in between: read it again' })
   await audit(`assistant_reservation_${state}:${cur.id}`, req)
-  if (state !== cur.state && RESERVATION_FINISHED.includes(state)) {
+  // A reservation was made, or the final click may have been (needs_owner): the watch ends, it must not offer the same table again.
+  if ((state === 'succeeded' || state === 'needs_owner') && state !== cur.state && upd.options?.watch_id) await pool.query("UPDATE reservation_watches SET state = 'done', last_note = $2 WHERE id = $1 AND state = 'active'", [upd.options.watch_id, state === 'succeeded' ? 'a reservation was made' : 'check Catch Table: the booking may have been made']).catch(() => {})
+  // A hold job that never got the table (someone else was faster: common for a cancellation) is not news: no push, and the watch may offer
+  // that day and time again at its next look. Once the table WAS held, the owner was told, so a lapse is reported like any other end.
+  const heldBefore = (upd.attempts ?? []).some(a => a.kind === 'hold')
+  const lostRace = state === 'failed' && state !== cur.state && upd.options?.hold && !heldBefore
+  if (lostRace && upd.options?.watch_id) {
+    if (lostRaceDetail(upd.result?.detail)) {
+      await pool.query('UPDATE reservation_watches SET notified = notified - $2::text WHERE id = $1', [upd.options.watch_id, `${upd.date} ${upd.slots?.[0]}`]).catch(() => {})
+    } else {
+      // Not a lost race (signed out, the page changed, no reserve button): offering the same table again every 5 minutes would only lock the
+      // browser. Two in a row stop the watch, and the owner is told why.
+      const w = (await pool.query("UPDATE reservation_watches SET failures = failures + 1, state = CASE WHEN failures + 1 >= $2 THEN 'stopped' ELSE state END, last_note = CASE WHEN failures + 1 >= $2 THEN $3 ELSE last_note END WHERE id = $1 AND state = 'active' RETURNING shop_name, state", [upd.options.watch_id, WATCH_MAX_FAILURES, String(upd.result?.detail ?? '').slice(0, 200)]).catch(() => ({ rows: [] }))).rows[0]
+      if (w?.state === 'stopped') sendPushToAll({ title: `예약 감시를 멈췄습니다: ${w.shop_name}`, body: String(upd.result?.detail ?? 'The table could not be held twice in a row.').slice(0, 200), tag: 'reservation-watch', url: '/#/assistant' }).catch(err => console.error(`watch push: ${err.message}`))
+    }
+  }
+  if (state !== cur.state && RESERVATION_FINISHED.includes(state) && !lostRace) {
     const msg = pushFor(upd, state)
     if (msg) sendPushToAll({ ...msg, tag: 'reservation', url: upd.result?.conversation_id ? `/#/assistant/${upd.result.conversation_id}` : '/#/assistant' }).catch(err => console.error(`reservation push: ${err.message}`))
   }

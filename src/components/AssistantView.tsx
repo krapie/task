@@ -6,7 +6,7 @@ import { useEscToStop } from '../lib/useEscToStop'
 import { useStickToBottom } from '../lib/useStickToBottom'
 import { ask, assistantStore, browserSessionOf, dropQueued, isRemoteStreaming, moveChat, open, queuedFor, refreshList, remove, sendQueued, setChatProfile, setChoice, setError as setStoreError, startNew, stop, type QueuedPrompt } from '../lib/assistantStore'
 import { useApprovals } from '../lib/useApprovals'
-import { ActionCard, ApprovalCard, BrowserPanel, ReservationProposal, SiteProposal, isApprovalTool, isWriteTool, requestSignIn } from './AssistantCards'
+import { ActionCard, ApprovalCard, BrowserPanel, ReservationProposal, SiteProposal, WatchProposal, isApprovalTool, isWriteTool, requestSignIn } from './AssistantCards'
 import { IntegrationsView, ReservationLine, ScheduleView } from './AssistantTools'
 import StepUpBar from './StepUpBar'
 import { Icon } from './Icons'
@@ -112,7 +112,7 @@ type ToolPart = Extract<AssistantPart, { kind: 'tool' }>
 
 // A tool call that has a card of its own (a chart, a proposal to apply, an approval, a change to undo) stays outside the group.
 // Decided by name only, so a call does not jump out of its group when its result arrives.
-const PROPOSAL_TOOL = /(^|__)(propose_note|propose_site|propose_reservation)$/
+const PROPOSAL_TOOL = /(^|__)(propose_note|propose_site|propose_reservation|propose_watch)$/
 const CHART_TOOL = /(^|__)show_chart$/
 function hasCard(p: ToolPart): boolean {
   return CHART_TOOL.test(p.name) || PROPOSAL_TOOL.test(p.name) || isWriteTool(p.name) || isApprovalTool(p.name)
@@ -251,6 +251,7 @@ export function TurnView({ turn, onOpenBrowser }: { turn: AssistantTurn; onOpenB
           if (p.name.endsWith('propose_note') && proposalDone) return <NoteProposal key={p.id} part={p} />
           if (p.name.endsWith('propose_site') && proposalDone) return <SiteProposal key={p.id} part={p} />
           if (p.name.endsWith('propose_reservation') && proposalDone) return <ReservationProposal key={p.id} part={p} />
+          if (p.name.endsWith('propose_watch') && proposalDone) return <WatchProposal key={p.id} part={p} />
           if (isWriteTool(p.name)) return <ActionCard key={p.id} part={p} />
           if (isApprovalTool(p.name)) return <ApprovalCard key={p.id} part={p} onOpenBrowser={onOpenBrowser} />
           return <ToolCall key={p.id} part={p} />

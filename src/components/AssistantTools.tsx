@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api } from '../lib/api'
 import { confirmDialog } from '../lib/notify'
 import { Icon } from './Icons'
-import type { BrowserSite, ReservationJob } from '../types'
+import type { BrowserSite, ReservationJob, ReservationWatch } from '../types'
 
 // Integrations (the sites the assistant's browser may use) and Schedule (the reservations it runs at a shop's opening time):
 // two views in the chat area of the Assistant tab, opened from the icons in its top bar. They used to sit inside the browser panel.
@@ -41,6 +41,7 @@ const ATTEMPT_LABEL: Record<string, string> = {
   fast: 'Fast path (no model)',
   prepare: 'Took the browser over',
   open: 'The shop opened',
+  hold: 'Table held for you',
   gate: 'Final confirmation allowed',
   refused: 'Final confirmation refused',
 }
@@ -65,13 +66,37 @@ export function useReservations(everyMs: number) {
   return { jobs, load }
 }
 
+// A table held at the booking form that waits for the owner's tap (task-api sets holding_until; the tap sets owner_confirmed_at).
+export const heldNow = (j: ReservationJob): boolean => j.state === 'running' && !!j.options?.hold && !!j.result?.holding_until && !j.result?.owner_confirmed_at && Date.parse(j.result.holding_until) > Date.now()
+
+// The reservation watches, refreshed every `everyMs` while mounted.
+export function useWatches(everyMs: number) {
+  const [watches, setWatches] = useState<ReservationWatch[] | null>(null)
+  const load = useCallback(() => { api.assistant.watches().then(setWatches, () => {}) }, [])
+  useEffect(() => {
+    load()
+    const t = setInterval(() => { if (!document.hidden) load() }, everyMs)
+    return () => clearInterval(t)
+  }, [load, everyMs])
+  return { watches, load }
+}
+
 // One line at the top of the conversation list: what waits, or how the last one ended.
 export function ReservationLine({ onOpen }: { onOpen: () => void }) {
-  const { jobs } = useReservations(30_000)
+  const { jobs } = useReservations(10_000)
   const active = (jobs ?? []).filter(j => ACTIVE_JOB.includes(j.state)).sort((a, b) => a.fire_at.localeCompare(b.fire_at))
   const recent = (jobs ?? []).find(j => !ACTIVE_JOB.includes(j.state) && Date.now() - Date.parse(j.fire_at) < 24 * 3600_000)
-  const j = active[0] ?? recent
+  const held = (jobs ?? []).find(heldNow)
+  const j = held ?? active[0] ?? recent
   if (!j) return null
+  if (held) {
+    return (
+      <button type="button" className="as-resline" onClick={onOpen} title="Confirm or release the held table">
+        <Icon name="calendar" size={14} />
+        <span className="as-resline-text"><span className="as-resline-main">{`${held.shop_name} · ${held.date.slice(5).replace('-', '/')} ${held.slots[0]}`}</span><span className="as-resline-sub">Table held · tap to confirm</span></span>
+      </button>
+    )
+  }
   const when = `${kst(j.fire_at, { month: '2-digit', day: '2-digit' })} ${j.open_time}`
   const main = active[0] ? `${j.shop_name} · ${when}` : j.shop_name
   const sub = `${active.length > 1 ? `+${active.length - 1} more · ` : ''}${RESERVATION_STATE[j.state]}${!active[0] && j.result?.time ? ` · ${j.result.time}` : ''}`
@@ -86,10 +111,34 @@ export function ReservationLine({ onOpen }: { onOpen: () => void }) {
 // The schedule: every reservation job with what the run did, and Cancel while it still waits.
 export function ScheduleView({ onOpenChat }: { onOpenChat: (id: string) => void }) {
   const { jobs, load } = useReservations(10_000)
+  const { watches, load: loadWatches } = useWatches(15_000)
   const [note, setNote] = useState<string | null>(null)
+  const run = async (fn: () => Promise<unknown>) => { try { await fn(); setNote(null) } catch (err) { setNote(err instanceof Error ? err.message : String(err)) } load(); loadWatches() }
   return (
     <div className="as-tool-body">
       <p className="as-meta">Scheduled by the assistant and approved by you. At the opening time the assistant takes the browser over (your input pauses). Catch Table: it tries the slots from the latest and confirms only a free reservation. Naver: it takes the earliest day and pays no more than the amount you approved. Ask it to reserve a shop when it opens.</p>
+      {(watches ?? []).length > 0 && (
+        <>
+          <p className="as-meta">Table watches: the browser looks at the shop about every 5 minutes. When a table in your window is free it is held at the booking form and you get a push; it is booked only when you tap Confirm.</p>
+          <ul className="br-site-list as-tool-list">
+            {(watches ?? []).map(w => (
+              <li key={w.id}>
+                <div className="br-site-main">
+                  <span className="br-site-name">{w.shop_name}{w.mode === 'dry_run' ? ' · dry run' : ''}</span>
+                  <span className="as-meta br-site-domains">{w.dates.map(d => d.slice(5).replace('-', '/')).join(', ')} · {w.from_time}–{w.to_time} · {w.party} {w.party === 1 ? 'person' : 'people'}</span>
+                  <span className="as-meta br-site-state">{w.state === 'active' ? `Watching until ${w.expires_on}` : w.state === 'done' ? 'Done · check Catch Table' : w.state === 'expired' ? 'Ended' : w.state === 'stopped' ? 'Stopped after failures' : 'Cancelled'}{w.last_checked_at ? ` · looked ${ago(w.last_checked_at)}` : ''}{w.hits ? ` · ${w.hits} found` : ''}</span>
+                  {w.last_note && w.state !== 'cancelled' && <span className="as-meta br-site-domains">{w.last_note}</span>}
+                </div>
+                <div className="br-site-actions">
+                  {w.state === 'active' && (
+                    <button type="button" className="btn-ghost btn-sm" onClick={async () => { if (await confirmDialog({ title: 'Stop watching', body: `${w.shop_name} ${w.dates.join(', ')}`, confirmLabel: 'Stop watching', danger: true })) await run(() => api.assistant.cancelWatch(w.id)) }}>Stop</button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       <ul className="br-site-list as-tool-list">
         {(jobs ?? []).length === 0 && <li className="as-meta">{jobs === null ? 'Loading…' : 'Nothing scheduled.'}</li>}
         {(jobs ?? []).map(j => {
@@ -99,7 +148,7 @@ export function ScheduleView({ onOpenChat }: { onOpenChat: (id: string) => void 
               <div className="br-site-main">
                 <span className="br-site-name">{j.shop_name}{j.mode === 'dry_run' ? ' · dry run' : j.mode === 'live_force' ? ' · must go' : ''}</span>
                 <span className="as-meta br-site-domains">{j.date} {j.open_time} · {reservationTerms(j)}</span>
-                <span className={`as-meta br-site-state${j.state === 'failed' || j.state === 'expired' || j.state === 'needs_owner' ? ' br-site-state-warn' : ''}`}>{RESERVATION_STATE[j.state]}{j.result?.date ? ` · ${j.result.date}` : ''}{j.result?.time ? ` · ${j.result.time}` : ''}{j.result?.booking_number ? ` · No. ${j.result.booking_number}` : ''}{j.result?.detail && !active ? ` · ${j.result.detail}` : ''}</span>
+                <span className={`as-meta br-site-state${j.state === 'failed' || j.state === 'expired' || j.state === 'needs_owner' ? ' br-site-state-warn' : ''}`}>{heldNow(j) ? 'Table held: waiting for your tap' : RESERVATION_STATE[j.state]}{j.result?.date ? ` · ${j.result.date}` : ''}{j.result?.time ? ` · ${j.result.time}` : ''}{j.result?.booking_number ? ` · No. ${j.result.booking_number}` : ''}{j.result?.detail && !active ? ` · ${j.result.detail}` : ''}</span>
                 {(j.attempts?.length ?? 0) > 0 && (
                   <details className="as-tool-history">
                     <summary className="as-meta">History ({j.attempts.length})</summary>
@@ -112,8 +161,15 @@ export function ScheduleView({ onOpenChat }: { onOpenChat: (id: string) => void 
                 )}
               </div>
               <div className="br-site-actions">
+                {heldNow(j) && (
+                  <>
+                    <span className="as-meta">Held until {kst(j.result.holding_until!, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
+                    <button type="button" className="btn-primary btn-sm" onClick={() => run(() => api.assistant.confirmHold(j.id))}>Confirm and book</button>
+                    <button type="button" className="btn-ghost btn-sm" onClick={() => run(() => api.assistant.cancelReservation(j.id))}>Release</button>
+                  </>
+                )}
                 {j.result?.conversation_id && <button type="button" className="btn-ghost btn-sm" onClick={() => onOpenChat(j.result.conversation_id!)}>Open the run</button>}
-                {active && (
+                {active && !heldNow(j) && (
                   <button type="button" className="btn-ghost btn-sm" onClick={async () => { if (await confirmDialog({ title: 'Cancel reservation', body: `${j.shop_name} ${j.date} ${j.open_time}`, confirmLabel: 'Cancel reservation', danger: true })) { try { await api.assistant.cancelReservation(j.id); setNote(null) } catch (err) { setNote(err instanceof Error ? err.message : String(err)) } load() } }}>Cancel</button>
                 )}
               </div>

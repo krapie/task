@@ -22,6 +22,8 @@ export const kstDate = (now = new Date()) => new Date(now.getTime() + KST_MS).to
 const fireAt = (date, time) => new Date(`${date}T${time}:00+09:00`)
 
 const hostOn = (host, domains) => domains.some((d) => host === d || host.endsWith(`.${d}`))
+// Is this address (https) on one of the allowed domains? For a job made from a stored watch, whose site may have been switched off since.
+export const urlOnDomains = (url, domains) => { try { const u = new URL(url); return u.protocol === 'https:' && hostOn(u.hostname.toLowerCase(), domains) } catch { return false } }
 
 // A job from the card the owner approved. `domains` are the allowed domains of the enabled sites. Throws a message for the owner.
 export function jobFromInput(body = {}, domains = [], now = new Date()) {
@@ -154,4 +156,95 @@ export const seriesPush = (series, to, why = '') => {
   if (to === 'ended') return { title: `예약 시리즈 종료: ${shop}`, body: `마지막 날(${series.ends_on})까지 예약을 잡지 못했습니다.` }
   if (to === 'paused') return { title: `예약 시리즈 중지: ${shop}`, body: String(why).slice(0, 200) }
   return null
+}
+
+// ── A reservation watch (2026-12-20) ─────────────────────────────────────
+// The owner approved ONE watch with the passkey: a Catch Table shop, a party, up to 7 days and a time window. The operator looks at
+// the shop's free slots about every 5 minutes (operator src/watches.js, worker /probe-slots). When a slot inside the window is free it
+// asks task-api for a HOLD job: the same run as a reservation (fast path, the gate and its checks) but it stops at the booking form
+// (the shop keeps the table for about 7 minutes) and waits for the owner's tap; only that tap opens the gate for the final click.
+// A watch costs nothing and books nothing by itself; the hold job's limits are the job limits (a reservation that costs nothing).
+export const WATCH_STATES = ['active', 'done', 'expired', 'cancelled', 'stopped']
+export const WATCH_MAX_FAILURES = 2 // hold jobs that failed for a reason other than a lost race, in a row: the watch stops and tells the owner
+// A hold job that lost the table to someone else (or to the shop's queue) failed for a reason that says nothing is wrong.
+export const lostRaceDetail = (detail) => /taken|sold out|no approved slot button|no slot to book|queue/i.test(String(detail ?? ''))
+export const WATCH_MAX_ACTIVE = 2
+export const WATCH_MAX_DATES = 7
+export const WATCH_MAX_AHEAD_DAYS = 45
+export const WATCH_MAX_DAYS_ON = 14 // how long one watch may run
+export const WATCH_COOLDOWN_MS = 60 * 60_000 // the same day and time is not offered again within this long
+export const HOLD_MS = 6 * 60_000 // how long a held form waits for the owner (the shop holds it about 7 minutes)
+
+const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10)
+
+// A watch from the card the owner approved. `domains` are the allowed domains of the enabled sites. Throws a message for the owner.
+export function watchFromInput(body = {}, domains = [], now = new Date()) {
+  const shop_name = String(body.shop_name ?? '').trim()
+  if (!shop_name || shop_name.length > 80) throw new Error('shop_name: 1 to 80 characters')
+  let url
+  try { url = new URL(String(body.shop_url ?? '')) } catch { throw new Error('shop_url is not an address') }
+  if (url.protocol !== 'https:') throw new Error('shop_url must be https')
+  const host = url.hostname.toLowerCase()
+  if (!hostOn(host, domains)) throw new Error('that site is not in the browser\'s site list')
+  if (!hostOn(host, AUTO_HOSTS)) throw new Error('reservation watches work on Catch Table only for now')
+  if (!/^\/ct\/shop\/[A-Za-z0-9_-]{1,80}\/?$/.test(url.pathname)) throw new Error('shop_url must be a Catch Table shop page (…/ct/shop/<name>)')
+  url.search = ''
+  url.hash = ''
+  const party = Number(body.party)
+  if (!Number.isInteger(party) || party < 1 || party > 6) throw new Error('party: 1 to 6')
+  const today = kstDate(now)
+  const dates = [...new Set(Array.isArray(body.dates) ? body.dates.map(String) : [])].sort()
+  if (!dates.length || dates.length > WATCH_MAX_DATES) throw new Error(`dates: 1 to ${WATCH_MAX_DATES} days, YYYY-MM-DD`)
+  const last = addDays(today, WATCH_MAX_AHEAD_DAYS)
+  for (const d of dates) {
+    if (!DATE_RE.test(d) || Number.isNaN(Date.parse(d)) || new Date(Date.parse(`${d}T00:00:00Z`)).toISOString().slice(0, 10) !== d) throw new Error(`dates: ${d} is not a calendar day (YYYY-MM-DD)`)
+    if (d < today) throw new Error(`dates: ${d} is in the past`)
+    if (d > last) throw new Error(`dates: at most ${WATCH_MAX_AHEAD_DAYS} days ahead`)
+  }
+  const from_time = String(body.from_time ?? '')
+  const to_time = String(body.to_time ?? '')
+  if (!TIME_RE.test(from_time) || !TIME_RE.test(to_time)) throw new Error('from_time and to_time: HH:MM')
+  if (to_time < from_time) throw new Error('to_time is before from_time')
+  const mode = body.mode === 'dry_run' ? 'dry_run' : 'live'
+  const maxEnd = addDays(today, WATCH_MAX_DAYS_ON)
+  // It stops when its last day has passed, and at most 14 days from now.
+  const expires_on = dates[dates.length - 1] < maxEnd ? dates[dates.length - 1] : maxEnd
+  return { shop_name, shop_url: url.toString(), party, dates, from_time, to_time, mode, expires_on }
+}
+
+// Which free slots count as a hit. `probe` is the worker's answer for one day ({ day_status, slots: [{label, enabled}] }), `labelTime`
+// turns "오후 7:00" into "19:00". Pure; the operator uses its own copy of the label rule, this one is for the tests of the contract.
+export const hitsIn = (watch, date, slots, labelTime) =>
+  (slots ?? [])
+    .filter((s) => s.enabled)
+    .map((s) => labelTime(s.label))
+    .filter((t) => t && t >= watch.from_time && t <= watch.to_time)
+
+// May this day and time be offered now? `notified` is { "<date> <time>": "<ISO time>" } of what was offered before.
+export function mayOffer(notified = {}, date, time, now = Date.now()) {
+  const at = Date.parse(notified[`${date} ${time}`] ?? '')
+  return !(at && now - at < WATCH_COOLDOWN_MS)
+}
+
+// The hold job a hit makes. It starts now: the opening window of the checks is "now" to 10 minutes later.
+export function holdJobFrom(watch, date, time, now = new Date()) {
+  const kst = new Date(now.getTime() + KST_MS).toISOString()
+  return {
+    shop_name: watch.shop_name,
+    shop_url: watch.shop_url,
+    party: watch.party,
+    slots: [time],
+    open_time: kst.slice(11, 16),
+    date,
+    mode: watch.mode === 'dry_run' ? 'dry_run' : 'live',
+    fire_at: now.toISOString(),
+    options: { hold: true, watch_id: watch.id },
+  }
+}
+
+// What the owner is told when a held form waits for the tap.
+export function holdPush(job, until) {
+  const mins = Math.max(1, Math.round((until - Date.now()) / 60_000))
+  const day = String(job.date).slice(5).replace('-', '/')
+  return { title: `자리를 잡았어요: ${job.shop_name}`, body: `${day} ${job.slots?.[0] ?? ''} ${job.party}명 · ${mins}분 안에 확정하세요` }
 }

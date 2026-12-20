@@ -4,7 +4,7 @@ import { assistantStore, TASK_DATA_CHANGED } from '../lib/assistantStore'
 import { confirmDialog } from '../lib/notify'
 import { approvalForChat, approvalForTab, useApprovals } from '../lib/useApprovals'
 import { Icon } from './Icons'
-import type { AssistantApproval, AssistantPart, BrowserInput, BrowserSession, BrowserSite, BrowserState, BrowserStreamEvent, ReservationInput } from '../types'
+import type { AssistantApproval, AssistantPart, BrowserInput, BrowserSession, BrowserSite, BrowserState, BrowserStreamEvent, ReservationInput, WatchInput } from '../types'
 
 type ToolPart = Extract<AssistantPart, { kind: 'tool' }>
 
@@ -686,6 +686,56 @@ export function ReservationProposal({ part }: { part: ToolPart }) {
         {(state === 'idle' || state === 'saving') && (
           <>
             <button type="button" className="btn-primary btn-sm" onClick={approve} disabled={state === 'saving'}>Approve and schedule</button>
+            <button type="button" className="btn-ghost btn-sm" onClick={() => setState('dismissed')} disabled={state === 'saving'}>Dismiss</button>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// A reservation watch the assistant proposed for a full Catch Table shop. Nothing starts until Approve (the passkey session): then the browser
+// looks at the shop's free slots about every 5 minutes and, when a table inside the window is free, holds the booking form for the owner.
+export function WatchProposal({ part }: { part: ToolPart }) {
+  let p: Partial<WatchInput> & { status?: string } = {}
+  try { p = JSON.parse(part.result?.output ?? '') } catch { /* shown from the input */ }
+  const input = { ...(part.input as WatchInput), ...p }
+  const doneKey = `kp-watch:${part.id}`
+  const [state, setState] = useState<'idle' | 'saving' | 'watching' | 'dismissed'>(() => (readStore(doneKey) ? 'watching' : 'idle'))
+  const [until, setUntil] = useState<string | null>(readStore(doneKey))
+  const [error, setError] = useState<string | null>(null)
+  const dates = [...(input.dates ?? [])].sort()
+  const approve = async () => {
+    setState('saving')
+    setError(null)
+    try {
+      const w = await api.assistant.addWatch({ shop_name: input.shop_name, shop_url: input.shop_url, party: input.party, dates, from_time: input.from_time, to_time: input.to_time, ...(input.mode ? { mode: input.mode } : {}) })
+      writeStore(doneKey, w.expires_on)
+      setUntil(w.expires_on)
+      setState('watching')
+    } catch (err) {
+      setState('idle')
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }
+  return (
+    <div className="as-proposal">
+      <div className="as-proposal-head">
+        <Icon name="calendar" size={14} />
+        <span className="as-proposal-kind">{input.mode === 'dry_run' ? 'Table watch dry run' : 'Table watch'}</span>
+        <span className="as-proposal-title">{input.shop_name}</span>
+      </div>
+      <p className="as-proposal-summary">{dates.join(', ')} · {input.from_time}–{input.to_time} · {input.party} {input.party === 1 ? 'person' : 'people'}</p>
+      <p className="as-meta">{input.mode === 'dry_run'
+        ? 'Looks about every 5 minutes. When a table is free it runs the checks on the real page and reports what a real run would have done: nothing is held for you, opened or booked.'
+        : 'Looks about every 5 minutes. When a table inside the window is free, the assistant takes it to the booking form, keeps it for a few minutes and sends you a push; it is booked only when you tap Confirm. Only a reservation that costs nothing. You can cancel the watch in the schedule.'}</p>
+      {error && <p className="as-error">{error}</p>}
+      <div className="as-proposal-actions">
+        {state === 'watching' && <span className="as-meta">Watching{until ? ` until ${until}` : ''}</span>}
+        {state === 'dismissed' && <span className="as-meta">Dismissed</span>}
+        {(state === 'idle' || state === 'saving') && (
+          <>
+            <button type="button" className="btn-primary btn-sm" onClick={approve} disabled={state === 'saving'}>Approve and watch</button>
             <button type="button" className="btn-ghost btn-sm" onClick={() => setState('dismissed')} disabled={state === 'saving'}>Dismiss</button>
           </>
         )}
