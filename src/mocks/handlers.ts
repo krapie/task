@@ -5,6 +5,7 @@ import { delay, http, HttpResponse, type HttpHandler } from 'msw'
 import type { ReservationJob, ReservationWatch, WatchInput, AssistantTurn, DailyData, GoalCategory, GoalItem, MailThread, Slot, TemplateWithState } from '../types'
 import * as db from './db'
 import { heldNow } from '../components/AssistantTools'
+import { UI_MOCKS } from './uiPages'
 
 // Read once at load: the app rewrites the URL to its #/ route after the first render, which drops the query.
 const initialQuery = new URLSearchParams(location.search)
@@ -212,7 +213,16 @@ function assistantChat({ request }: { request: Request }) {
         if (q().get('latency')) await sleep(latency()) // a slow first event: a new chat has no id until it arrives
         send({ type: 'conversation', id: convId, turn_id: saved.id })
         await sleep(300)
-        if (profile === 'assistant' && /sign in|log ?in|로그인/i.test(question)) {
+        if (/\bpage:(trip|analysis|choice)\b/i.test(question)) {
+          // show_ui pages (docs/assistant.md, "Rich answers"): ask "page:trip", "page:analysis" or "page:choice" in staging.
+          const key = (question.match(/page:(trip|analysis|choice)/i)?.[1].toLowerCase() ?? 'trip') as keyof typeof UI_MOCKS
+          send({ type: 'text', text: key === 'trip' ? 'Here is a three-day plan (mock numbers).' : key === 'analysis' ? 'November at a glance (mock numbers).' : 'Tell me what to try:' })
+          send({ type: 'tool', id: `u-${uid()}`, name: 'show_ui', input: UI_MOCKS[key] })
+          const id = (saved.parts[saved.parts.length - 1] as { id: string }).id
+          await sleep(300)
+          send({ type: 'tool_result', id, error: false, output: JSON.stringify({ status: 'shown', title: UI_MOCKS[key].title }) })
+          send({ type: 'text', text: key === 'choice' ? 'Press the button when it looks right.' : 'Tell me what to change.' })
+        } else if (profile === 'assistant' && /sign in|log ?in|로그인/i.test(question)) {
           const site = sites.find(s => s.label === 'Catch Table')!
           send({ type: 'text', text: 'Catch Table shows a sign-in page. I will ask you to sign in.' })
           send({ type: 'tool', id: 'l1', name: 'browser_request_login', input: { site: site.label, message: 'approve the sign-in on your phone if it asks' } })

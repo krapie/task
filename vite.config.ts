@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 
@@ -19,8 +20,18 @@ function mockWorker(): Plugin {
   }
 }
 
+// The page renderer (OpenUI, src/components/ChatUi.tsx) imports a syntax highlighter for a CodeBlock the library does not have:
+// the stubs keep ~1.2 MB of grammars out of its chunk.
+const stubs = (name: string) => fileURLToPath(new URL(`src/lib/openui/stubs/${name}`, import.meta.url))
+
 export default defineConfig(({ mode }) => ({
   plugins: [react(), ...(mode === 'staging' ? [mockWorker()] : [])],
+  resolve: {
+    alias: [
+      { find: /^react-syntax-highlighter\/dist\/cjs\/styles\/prism(\/index\.js)?$/, replacement: stubs('highlighter-styles.ts') },
+      { find: /^react-syntax-highlighter$/, replacement: stubs('highlighter.tsx') },
+    ],
+  },
   server: {
     proxy: {
       '/api': 'http://localhost:3000',

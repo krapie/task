@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { Suspense, lazy, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { api } from '../lib/api'
 import { useStepUp } from '../lib/useStepUp'
 import { confirmDialog } from '../lib/notify'
@@ -14,6 +14,7 @@ import { Empty, Loading } from './Ui'
 import { Markdown } from './Markdown'
 import ChatChart from './ChatChart'
 import { parseChart } from '../lib/chartSpec'
+import { parseUi } from '../lib/openui/uiSpec'
 import { TranslateButton } from './TranslateButton'
 import { useTranslation } from '../lib/translate'
 import type { AssistantChoice, AssistantFolder, AssistantPart, AssistantProfile, AssistantSummary, AssistantTurn } from '../types'
@@ -114,8 +115,11 @@ type ToolPart = Extract<AssistantPart, { kind: 'tool' }>
 // Decided by name only, so a call does not jump out of its group when its result arrives.
 const PROPOSAL_TOOL = /(^|__)(propose_note|propose_site|propose_reservation|propose_watch)$/
 const CHART_TOOL = /(^|__)show_chart$/
+const UI_TOOL = /(^|__)show_ui$/
+// The page renderer (OpenUI) is a large chunk: fetched when the first drawn page appears.
+const ChatUi = lazy(() => import('./ChatUi'))
 function hasCard(p: ToolPart): boolean {
-  return CHART_TOOL.test(p.name) || PROPOSAL_TOOL.test(p.name) || isWriteTool(p.name) || isApprovalTool(p.name)
+  return CHART_TOOL.test(p.name) || UI_TOOL.test(p.name) || PROPOSAL_TOOL.test(p.name) || isWriteTool(p.name) || isApprovalTool(p.name)
 }
 
 // Consecutive plain tool calls fold into one closed block; cards and text break the run, so the order never changes.
@@ -248,6 +252,8 @@ export function TurnView({ turn, onOpenBrowser }: { turn: AssistantTurn; onOpenB
           // A call that cannot be drawn (refused, or still running) shows as a plain tool call.
           const chart = CHART_TOOL.test(p.name) && proposalDone ? parseChart(p.input) : null
           if (chart) return <ChatChart key={p.id} spec={chart} />
+          const page = UI_TOOL.test(p.name) && proposalDone ? parseUi(p.input) : null
+          if (page) return <Suspense key={p.id} fallback={<p className="as-meta">Drawing the page…</p>}><ChatUi spec={page} /></Suspense>
           if (p.name.endsWith('propose_note') && proposalDone) return <NoteProposal key={p.id} part={p} />
           if (p.name.endsWith('propose_site') && proposalDone) return <SiteProposal key={p.id} part={p} />
           if (p.name.endsWith('propose_reservation') && proposalDone) return <ReservationProposal key={p.id} part={p} />

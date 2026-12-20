@@ -1,0 +1,6 @@
+/* The frame of a drawn page in an answer: one flat bordered block like the other cards, nothing of the library's own chrome. */
+.cu { margin: var(--kp-space-3) 0; padding: var(--kp-space-4); border: 1px solid var(--kp-border); border-radius: var(--kp-radius-md); background: var(--kp-bg); overflow-x: auto; }
+.cu-fallback pre { margin: 0; font: var(--kp-text-xs) / 1.5 var(--kp-font-mono); white-space: pre-wrap; word-break: break-word; }
+/* Steps: the library greys the title and darkens the detail; the other way round reads as a list: title in the ink, detail quiet. */
+.cu .openui-step-title { color: var(--kp-fg-1); font-weight: var(--kp-weight-semi); }
+.cu .openui-step-details { color: var(--kp-fg-2); }
