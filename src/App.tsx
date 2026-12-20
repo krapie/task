@@ -1295,7 +1295,7 @@ export default function App() {
                     aria-label="Day off"
                     title="Day off"
                   >
-                    <Icon name="sun" size={16} />
+                    <Icon name="pauseCircle" size={16} />
                   </button>
                   <button
                     className="icon-btn"

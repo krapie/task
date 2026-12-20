@@ -548,7 +548,7 @@ export function RoutineBoard({
           <div className="task-group">
             <Empty
               compact
-              icon="sun"
+              icon="pauseCircle"
               title={dayOff.reason ? `Day off · ${dayOff.reason}` : 'Day off'}
               hint="Daily routines are hidden and not counted. Bonus items, events and todos stay."
               action={onResumeDay ? { label: 'Resume this day', onClick: onResumeDay } : undefined}
