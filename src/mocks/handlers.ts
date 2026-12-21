@@ -505,7 +505,19 @@ export const handlers: HttpHandler[] = [
   }),
 
   http.get('/api/news/flagged', async () => ok(list(db.news.filter((n) => n.flagged)))),
-  http.get('/api/news', async () => ok(list(db.news))),
+  http.get('/api/news/sources', async () => ok({ categories: db.newsCategories, sources: db.newsSources })),
+  http.get('/api/news', async ({ request }) => {
+    const q = new URL(request.url).searchParams
+    const per = Number(q.get('perSource')) || Infinity
+    const lim = Number(q.get('limit')) || Infinity
+    const seen = new Map<string, number>()
+    // Like the server: newest first, then the per-source cap, then the limit.
+    const out = [...db.news].sort((a, b) => b.published.localeCompare(a.published))
+      .filter((n) => (!q.get('source') || n.source_id === q.get('source')) && (!q.get('category') || n.category === q.get('category')))
+      .filter((n) => { const c = (seen.get(n.source_id ?? '') ?? 0) + 1; seen.set(n.source_id ?? '', c); return c <= per })
+      .slice(0, lim)
+    return ok(list(out))
+  }),
   http.post('/api/news/flag', async ({ request }) => {
     const b = (await request.json()) as { link: string }
     const n = db.news.find((x) => x.link === b.link)

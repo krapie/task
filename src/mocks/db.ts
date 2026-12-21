@@ -102,10 +102,32 @@ export const goals: GoalPeriod[] = [
   ] },
 ]
 
+export const newsCategories = [
+  { id: 'korea', name: 'Korea' }, { id: 'finance', name: 'Finance' }, { id: 'tech', name: 'Tech' }, { id: 'world', name: 'World' },
+]
+export const newsSources = [
+  { id: 'geeknews', name: 'GeekNews', categories: ['tech'], ok: true, error: null },
+  { id: 'mk', name: '매일경제', categories: ['finance', 'korea'], ok: true, error: null },
+  { id: 'chosun', name: '조선일보', categories: ['finance', 'korea', 'world'], ok: true, error: null },
+  { id: 'bloomberg', name: 'Bloomberg', categories: ['finance', 'tech'], ok: true, error: null },
+  { id: 'cnn', name: 'CNN', categories: ['world'], ok: false, error: 'status 503' },
+]
+const story = (title: string, link: string, mins: number, source_id: string, category: string, preview: string | null, flagged = false): NewsItem => ({
+  title, link, published: iso(mins), author: newsSources.find((s) => s.id === source_id)!.name, source: newsSources.find((s) => s.id === source_id)!.name, source_id, category, preview, flagged,
+})
 export const news: NewsItem[] = [
-  { title: 'Another mock headline about open-source licensing and what it means for small teams', link: 'https://example.test/c', published: iso(60 * 1), author: 'Example News', preview: null, flagged: false },
-  { title: 'A mock headline about databases', link: 'https://example.test/a', published: iso(60 * 3), author: 'Example News', preview: 'Short preview text of the article.', flagged: false },
-  { title: 'Another mock headline about the weather', link: 'https://example.test/b', published: iso(60 * 8), author: 'Example News', preview: null, flagged: true },
+  story('Another mock headline about open-source licensing and what it means for small teams', 'https://example.test/c', 1, 'geeknews', 'tech', null),
+  story('코스피 소폭 상승 마감, 외국인 순매수 이어져 (mock)', 'https://example.test/d', 12, 'mk', 'finance', '코스피가 소폭 올랐다. 외국인은 사흘째 순매수를 이어갔다.'),
+  story('Mock markets: yields edge lower as traders weigh the next rate decision', 'https://example.test/e', 25, 'bloomberg', 'finance', 'Treasuries rose for a second day.'),
+  story('국회 본회의 예산안 처리 앞두고 여야 막판 협상 (mock)', 'https://example.test/f', 40, 'chosun', 'korea', null),
+  story('A mock headline about databases', 'https://example.test/a', 60 * 3, 'geeknews', 'tech', 'Short preview text of the article.'),
+  story('반도체 수출 호조, 11월 무역수지 흑자 (mock)', 'https://example.test/g', 60 * 4, 'mk', 'korea', '수출이 두 자릿수 증가했다.'),
+  story('Another mock headline about the weather', 'https://example.test/b', 60 * 8, 'geeknews', 'tech', null, true),
+  story('환율 1,450원대 진입, 수입 물가 부담 커져 (mock)', 'https://example.test/h', 18, 'mk', 'finance', null),
+  story('메모리 가격 반등에 반도체주 강세 (mock)', 'https://example.test/i', 30, 'mk', 'finance', null),
+  story('Mock markets: oil slips as demand worries return', 'https://example.test/j', 50, 'bloomberg', 'finance', null),
+  story('여야, 내년 예산안 합의 처리 (mock)', 'https://example.test/k', 22, 'chosun', 'korea', null),
+  story('수도권 한파 특보, 출근길 빙판 주의 (mock)', 'https://example.test/l', 55, 'chosun', 'korea', null),
 ]
 
 export const mailAccounts: MailAccount[] = [{ id: 'ma1', label: 'Personal', email: 'kevin@example.test', host: 'imap.example.test', port: 993, tls: true, username: 'kevin', last_synced: iso(12) }]

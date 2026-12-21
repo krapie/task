@@ -14,6 +14,7 @@ import { occursOn } from './recurrence.js'
 import { ACTIVE as RESERVATION_ACTIVE, FINISHED as RESERVATION_FINISHED, STATES as RESERVATION_STATES, canMove, jobFromInput, sameBooking, PRESSED_ON_CANCEL, pushFor, kstDate, seriesPlan, seriesPush } from './reservations.js'
 import { AGENT_LOGIN_STATUSES, SEED_SITES, allowedDomains, duplicateOf, siteChanges, siteFromInput, tooManyDomains } from './browser-sites.js'
 import { browserSession } from './browser-session.js'
+import { CATEGORIES as NEWS_CATEGORIES, getNews, newsSources, sanitizeHtml, warmNews } from './news.js'
 
 const PORT = process.env.PORT || 3000
 // Sign-in is on auth.kevinprk.com. The web app sends access tokens from
@@ -285,6 +286,10 @@ async function initDb() {
       flagged BOOLEAN NOT NULL DEFAULT true,
       saved_at TIMESTAMPTZ DEFAULT NOW()
     );
+    -- Stories saved before several sources existed all came from GeekNews: the default backfills them once,
+    -- then goes, so a later save without a source stays NULL instead of claiming GeekNews.
+    ALTER TABLE news_saved ADD COLUMN IF NOT EXISTS source TEXT DEFAULT 'GeekNews';
+    ALTER TABLE news_saved ALTER COLUMN source DROP DEFAULT;
     CREATE TABLE IF NOT EXISTS goal_periods (
       id TEXT PRIMARY KEY,
       year INTEGER NOT NULL,
@@ -1789,13 +1794,15 @@ app.get('/api/news/flagged', auth, async (req, res) => {
 })
 
 app.post('/api/news/flag', auth, async (req, res) => {
-  const { link, title, author, published, preview } = req.body
+  const { link, title, author, published, preview, source } = req.body
   if (!link || !title) return res.status(400).json({ error: 'link and title required' })
+  // The preview is stored and drawn as HTML later: whatever the client sent goes through the allowlist again.
+  const safePreview = typeof preview === 'string' ? sanitizeHtml(preview) : null
   await pool.query(
-    `INSERT INTO news_saved (link, title, author, published, preview, flagged)
-     VALUES ($1,$2,$3,$4,$5,true)
-     ON CONFLICT (link) DO UPDATE SET flagged = true, title=$2, author=$3, published=$4, preview=$5`,
-    [link, title, author ?? null, published ?? null, preview ?? null]
+    `INSERT INTO news_saved (link, title, author, published, preview, source, flagged)
+     VALUES ($1,$2,$3,$4,$5,$6,true)
+     ON CONFLICT (link) DO UPDATE SET flagged = true, title=$2, author=$3, published=$4, preview=$5, source=$6`,
+    [link, title, author ?? null, published ?? null, safePreview, typeof source === 'string' ? source.slice(0, 60) : null]
   )
   res.json({ flagged: true })
 })
@@ -1807,79 +1814,28 @@ app.post('/api/news/unflag', auth, async (req, res) => {
   res.json({ flagged: false })
 })
 
-// News — GeekNews Atom feed proxy with 5-min cache. news.hada.io/rss/news answers 302 to this feedburner URL.
-const GEEKNEWS_FEED = 'https://feeds.feedburner.com/geeknews-feed'
-const NEWS_TTL_MS = 5 * 60 * 1000
-const NEWS_RETRY_MS = 60 * 1000
-let newsCache = null
-let newsCacheAt = 0
-
-const GN_UA = 'Mozilla/5.0 (compatible; task-app/1.0)'
-
-function decodeEntities(s) {
-  return s
-    .replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#39;/g, "'")
-    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
-    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
-}
-
-function parseAtom(xml) {
-  const items = []
-  const re = /<entry>([\s\S]*?)<\/entry>/g
-  let m
-  while ((m = re.exec(xml)) !== null) {
-    const b = m[1]
-    const title = decodeEntities((/<title[^>]*>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/title>/.exec(b)?.[1] ?? '').trim())
-    const link = /<link[^>]*rel='alternate'[^>]*href='([^']*)'/.exec(b)?.[1] ?? ''
-    const published = /<published>(.*?)<\/published>/.exec(b)?.[1] ?? ''
-    const author = /<name>(.*?)<\/name>/.exec(b)?.[1] ?? ''
-    // Use the inline <content> CDATA from the feed — avoids fetching individual pages
-    // which are blocked server-side (hada.io returns 403 for server requests)
-    const preview = /<content[^>]*>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/content>/.exec(b)?.[1]?.trim() ?? null
-    if (title && link) items.push({ title, link, published, author, preview })
-  }
-  return items
-}
-
-// Stale-while-revalidate: a cached feed is always served at once; an expired one is refreshed in the background, so
-// a request never waits for the feed host (about 1.1 s per fetch). The first fetch runs at startup.
-// A failed refresh keeps the old cache and waits NEWS_RETRY_MS before the next try, so an outage is not hammered.
-let newsRefresh = null
-let newsRetryAt = 0
-function refreshNews() {
-  newsRefresh ??= (async () => {
-    try {
-      const r = await fetch(GEEKNEWS_FEED, { headers: { 'User-Agent': GN_UA }, signal: AbortSignal.timeout(5000) })
-      if (!r.ok) throw new Error(`feed status ${r.status}`)
-      const items = parseAtom(await r.text())
-      if (items.length === 0) throw new Error('feed has no entries')
-      newsCache = items
-      newsCacheAt = Date.now()
-      return items
-    } catch (e) {
-      newsRetryAt = Date.now() + NEWS_RETRY_MS
-      throw e
-    }
-  })().finally(() => { newsRefresh = null })
-  return newsRefresh
-}
+// News — several RSS/Atom sources (server/news.js), cached per feed, merged newest first.
+// Query: source=<id>, category=<id>, perSource=<n> (cap per publisher, for short lists), limit=<n>.
+const intParam = (v, max) => { const n = Number.parseInt(String(v ?? ''), 10); return Number.isInteger(n) && n > 0 ? Math.min(n, max) : undefined }
 
 app.get('/api/news', async (req, res) => {
+  const source = typeof req.query.source === 'string' ? req.query.source : undefined
+  const category = typeof req.query.category === 'string' ? req.query.category : undefined
   // Fetch flagged state from DB regardless of cache
   const { rows: flaggedRows } = await pool.query('SELECT link FROM news_saved WHERE flagged = true').catch(() => ({ rows: [] }))
   const flaggedSet = new Set(flaggedRows.map(r => r.link))
-  const withFlags = items => items.map(item => ({ ...item, flagged: flaggedSet.has(item.link) }))
-
-  if (newsCache) {
-    const now = Date.now()
-    if (now - newsCacheAt >= NEWS_TTL_MS && now >= newsRetryAt) refreshNews().catch(e => console.error('news refresh:', e.message))
-    return res.json(withFlags(newsCache))
-  }
   try {
-    res.json(withFlags(await refreshNews()))
-  } catch {
+    const { items, loaded } = await getNews({ source, category, perSource: intParam(req.query.perSource, 100), limit: intParam(req.query.limit, 500) })
+    if (!loaded) return res.status(502).json({ error: 'feed unavailable' })
+    res.json(items.map(item => ({ ...item, flagged: flaggedSet.has(item.link) })))
+  } catch (e) {
+    console.error('news:', e.message)
     res.status(502).json({ error: 'feed unavailable' })
   }
+})
+
+app.get('/api/news/sources', (req, res) => {
+  res.json({ categories: NEWS_CATEGORIES, sources: newsSources() })
 })
 
 // ── Assistant (operator "personal" profile) ─────────────────────────────
@@ -2518,7 +2474,7 @@ initDb().then(async () => {
   await Promise.all([warmPool(pool, 6), healthPool ? warmPool(healthPool, 1) : 0])
   startMetricsServer()
   app.listen(PORT, () => console.log(`task-api :${PORT}`))
-  refreshNews().catch(e => console.error('news warm-up:', e.message))
+  warmNews()
 }).catch(err => {
   console.error('DB init failed:', err)
   process.exit(1)

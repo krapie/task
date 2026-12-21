@@ -2942,6 +2942,15 @@ a { color: var(--kp-fg); text-decoration: none; }
   color: var(--kp-fg-3);
 }
 
+.news-nav-label {
+  padding: 12px 8px 4px;
+  font-family: var(--kp-font-mono);
+  font-size: var(--kp-text-2xs);
+  color: var(--kp-fg-3);
+}
+.news-nav-down { color: var(--kp-fg-3); }
+.news-item-source { color: var(--kp-fg-2); font-weight: 500; }
+
 .news-footer {
   height: 36px;
   border-top: 1px solid var(--kp-border);
@@ -4082,6 +4091,8 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, [tabindex]
 .ov-legend li { display: flex; justify-content: space-between; gap: var(--kp-space-2); font-size: var(--kp-text-xs); color: var(--kp-fg-2); }
 .ov-legend b { font-family: var(--kp-font-mono); font-weight: 500; font-size: var(--kp-text-2xs); color: var(--kp-fg); }
 .ov-group + .ov-group { margin-top: var(--kp-space-3); }
+.ov-sub-link { display: block; padding: 0; background: none; border: none; font-family: inherit; text-align: left; cursor: pointer; }
+.ov-sub-link:hover { color: var(--kp-fg); text-decoration: underline; }
 .ov-row { display: flex; align-items: center; gap: 11px; padding: 9px 0; border-bottom: 1px solid var(--kp-border); }
 .ov-row:hover { background: var(--kp-hover-bg); }
 .ov-row-text {

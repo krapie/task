@@ -6,7 +6,8 @@ import {
   type DayData, type TodayItem, type TodayKind,
 } from '../lib/overview'
 import { useRemote } from '../lib/useRemote'
-import type { CalendarEvent, MailThread, MailUnreadCounts, NewsItem, Slot, Template, TodoItem } from '../types'
+import type { CalendarEvent, MailThread, MailUnreadCounts, NewsCategory, NewsItem, Slot, Template, TodoItem } from '../types'
+import { writeNewsFilter } from '../lib/newsFilter'
 import { Ring } from './Charts'
 import { Panel } from './OverviewPanel'
 import OverviewSecure, { type SecureView } from './OverviewSecure'
@@ -116,8 +117,17 @@ export function OverviewView(p: Props) {
 
   // An empty inbox leaves its panel free: show the latest News stories there instead.
   const inboxEmpty = generalUnread === 0
-  const news = useRemote<NewsItem[]>(p.isAuth && inboxEmpty, async () =>
-    (await api.news.getItems()).filter(n => !n.title.startsWith('Show GN')).slice(0, 10))
+  // One section per category, in the server's order (Korea, Finance, Tech, World): the newest three, at most two per publisher.
+  // A category that fails or is empty is left out, so one dead source never blanks the panel.
+  const news = useRemote<{ category: NewsCategory; items: NewsItem[] }[]>(p.isAuth && inboxEmpty, async () => {
+    const { categories } = await api.news.getSources()
+    const sections = await Promise.all(categories.map(async category => ({
+      category,
+      // Ask for a few extra: "Show GN" posts are dropped here, and the section should still hold three.
+      items: (await api.news.getItems({ category: category.id, perSource: 2, limit: 6 }).catch(() => [])).filter(n => !n.title.startsWith('Show GN')).slice(0, 3),
+    })))
+    return sections.filter(s => s.items.length > 0)
+  })
 
   const toggle = (i: TodayItem) => {
     if (i.kind === 'event') p.onToggleEvent(i.id)
@@ -252,18 +262,28 @@ export function OverviewView(p: Props) {
                     <p className="ov-quiet ov-unread-none">
                       No unread mail{mail.data && mail.data.counts.others > 0 ? ` (${mail.data.counts.others} in Others)` : ''}. Latest stories:
                     </p>
-                    <ul className="ov-list ov-scroll">
-                      {news.data.map(n => (
-                        <li key={n.link}>
-                          <a className="ov-mailrow ov-newsrow" href={n.link} target="_blank" rel="noopener noreferrer">
-                            <span className="ov-mailbody">
-                              <span className="ov-newstitle">{n.title}</span>
-                              <span className="ov-meta">{[n.author, n.published && timeAgo(n.published)].filter(Boolean).join(' · ')}</span>
-                            </span>
-                          </a>
-                        </li>
+                    <div className="ov-scroll">
+                      {news.data.map(({ category, items }) => (
+                        <div key={category.id} className="ov-group">
+                          <button
+                            className="ov-sub ov-sub-link"
+                            onClick={() => { writeNewsFilter({ kind: 'category', id: category.id }); p.onOpenNews() }}
+                          >{category.name}</button>
+                          <ul className="ov-list">
+                            {items.map(n => (
+                              <li key={n.link}>
+                                <a className="ov-mailrow ov-newsrow" href={n.link} target="_blank" rel="noopener noreferrer">
+                                  <span className="ov-mailbody">
+                                    <span className="ov-newstitle">{n.title}</span>
+                                    <span className="ov-meta">{[n.source ?? n.author, n.published && timeAgo(n.published)].filter(Boolean).join(' · ')}</span>
+                                  </span>
+                                </a>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
                       ))}
-                    </ul>
+                    </div>
                     </>
                   )}
                 </>

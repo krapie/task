@@ -167,7 +167,14 @@ export interface NewsItem {
   author: string
   preview: string | null
   flagged: boolean
+  /** Publisher name (GeekNews, 매일경제 …). Older saved stories may have none. */
+  source?: string | null
+  source_id?: string
+  category?: string
 }
+
+export interface NewsCategory { id: string; name: string }
+export interface NewsSource { id: string; name: string; categories: string[]; ok: boolean; error: string | null }
 
 export interface GoalItem {
   id: string

@@ -1,10 +1,11 @@
 import { useState, useEffect, useCallback } from 'react'
 import { api } from '../lib/api'
-import type { NewsItem } from '../types'
+import type { NewsCategory, NewsItem, NewsSource } from '../types'
 import { notifyError } from '../lib/notify'
 import { Empty, Loading } from './Ui'
 import { Icon } from './Icons'
 import { useSidebarOpen } from '../lib/useSidebarOpen'
+import { readNewsFilter, writeNewsFilter, type NewsFilter } from '../lib/newsFilter'
 
 function timeAgo(iso: string): string {
   const diff = Date.now() - new Date(iso).getTime()
@@ -23,12 +24,12 @@ function mergeNewsItems(existing: NewsItem[], fresh: NewsItem[]): NewsItem[] {
   return [...newItems, ...updatedExisting]
 }
 
-// Render HTML preview from feed <content> directly
+// Render the server-sanitized preview HTML
 function NewsPreview({ html }: { html: string }) {
   return (
     <div
       className="news-item-preview"
-      // Content comes from the hada.io Atom feed — trusted source
+      // The server rebuilds every preview from a small tag allowlist (server/news.js sanitizeHtml)
       // eslint-disable-next-line react/no-danger
       dangerouslySetInnerHTML={{ __html: html }}
     />
@@ -46,7 +47,7 @@ async function handleFlagToggle(
     await api.news.unflag(item.link).catch(notifyError)
     setItems(prev => prev.map(n => n.link === item.link ? { ...n, flagged: false } : n))
   } else {
-    await api.news.flag({ link: item.link, title: item.title, author: item.author, published: item.published, preview: item.preview })
+    await api.news.flag({ link: item.link, title: item.title, author: item.author, published: item.published, preview: item.preview, source: item.source })
       .catch(notifyError)
     setItems(prev => prev.map(n => n.link === item.link ? { ...n, flagged: true } : n))
   }
@@ -72,7 +73,8 @@ function NewsItemCard({ item, setItems, canFlag }: { item: NewsItem; setItems: R
       </div>
       {item.preview && <NewsPreview html={item.preview} />}
       <div className="news-item-meta">
-        <span>{item.author}</span>
+        {item.source && <span className="news-item-source">{item.source}</span>}
+        {item.author && item.author !== item.source && <span>{item.author}</span>}
         {item.published && <span>{timeAgo(item.published)}</span>}
       </div>
     </div>
@@ -82,7 +84,11 @@ function NewsItemCard({ item, setItems, canFlag }: { item: NewsItem; setItems: R
 export function NewsView({ isAuth }: { isAuth: boolean }) {
   const [items, setItems] = useState<NewsItem[]>([])
   const [flaggedItems, setFlaggedItems] = useState<NewsItem[]>([])
-  const [tab, setTab] = useState<'all' | 'flagged'>('all')
+  const [categories, setCategories] = useState<NewsCategory[]>([])
+  const [sources, setSources] = useState<NewsSource[]>([])
+  const [filter, setFilterState] = useState<NewsFilter>(readNewsFilter)
+  const setFilter = (f: NewsFilter) => { setFilterState(f); writeNewsFilter(f) }
+  const tab = filter.kind === 'flagged' ? 'flagged' : 'all'
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [sidebarOpen, setSidebarOpen] = useSidebarOpen('task_news_sidebar')
@@ -91,10 +97,18 @@ export function NewsView({ isAuth }: { isAuth: boolean }) {
     if (!silent) { setLoading(true); setError(null) }
     try {
       // Flagged stories are per-account; guests only get the public feed
-      const [feed, flagged] = await Promise.all([
+      const [feed, flagged, meta] = await Promise.all([
         api.news.getItems(),
         isAuth ? api.news.getFlagged() : Promise.resolve([]),
+        api.news.getSources().catch(() => null),
       ])
+      if (meta) {
+        setCategories(meta.categories); setSources(meta.sources)
+        // A remembered filter can outlive its target (a signed-out Flagged tab, a removed source): fall back to All.
+        setFilterState(f => (f.kind === 'flagged' && !isAuth)
+          || (f.kind === 'category' && !meta.categories.some(c => c.id === f.id))
+          || (f.kind === 'source' && !meta.sources.some(s => s.id === f.id)) ? { kind: 'all' } : f)
+      }
       if (silent) {
         setItems(prev => mergeNewsItems(prev, feed))
         setFlaggedItems(prev => mergeNewsItems(prev, flagged))
@@ -155,6 +169,12 @@ export function NewsView({ isAuth }: { isAuth: boolean }) {
 
   const displayed = (tab === 'all' ? items : flaggedItems)
     .filter(item => !item.title.startsWith('Show GN'))
+    .filter(item => filter.kind === 'category' ? item.category === filter.id : filter.kind === 'source' ? item.source_id === filter.id : true)
+  const countBy = (pick: (n: NewsItem) => string | undefined, id: string) => items.filter(n => pick(n) === id).length
+  const title = filter.kind === 'flagged' ? 'Flagged'
+    : filter.kind === 'category' ? (categories.find(c => c.id === filter.id)?.name ?? 'News')
+    : filter.kind === 'source' ? (sources.find(s => s.id === filter.id)?.name ?? 'News')
+    : 'All'
   const flagCount = items.filter(i => i.flagged).length + flaggedItems.filter(i => !items.some(x => x.link === i.link)).length
 
   return (
@@ -168,21 +188,44 @@ export function NewsView({ isAuth }: { isAuth: boolean }) {
           <div className="split-sidebar-header">News</div>
           <div className="split-nav">
             <button
-              className={`split-nav-item${tab === 'all' ? ' split-nav-active' : ''}`}
-              onClick={() => setTab('all')}
+              className={`split-nav-item${filter.kind === 'all' ? ' split-nav-active' : ''}`}
+              onClick={() => setFilter({ kind: 'all' })}
             >
               <Icon name="news" size={16} />
               All
               {items.length > 0 && <span className="news-nav-count">{items.length}</span>}
             </button>
             {isAuth && <button
-              className={`split-nav-item${tab === 'flagged' ? ' split-nav-active' : ''}`}
-              onClick={() => setTab('flagged')}
+              className={`split-nav-item${filter.kind === 'flagged' ? ' split-nav-active' : ''}`}
+              onClick={() => setFilter({ kind: 'flagged' })}
             >
               <Icon name="flag" size={16} />
               Flagged
               {flagCount > 0 && <span className="news-nav-count">{flagCount}</span>}
             </button>}
+            {categories.length > 0 && <div className="news-nav-label">Category</div>}
+            {categories.map(c => (
+              <button
+                key={c.id}
+                className={`split-nav-item${filter.kind === 'category' && filter.id === c.id ? ' split-nav-active' : ''}`}
+                onClick={() => setFilter({ kind: 'category', id: c.id })}
+              >
+                {c.name}
+                <span className="news-nav-count">{countBy(n => n.category, c.id)}</span>
+              </button>
+            ))}
+            {sources.length > 0 && <div className="news-nav-label">Source</div>}
+            {sources.map(s => (
+              <button
+                key={s.id}
+                className={`split-nav-item${filter.kind === 'source' && filter.id === s.id ? ' split-nav-active' : ''}${s.ok ? '' : ' news-nav-down'}`}
+                onClick={() => setFilter({ kind: 'source', id: s.id })}
+                title={s.ok ? undefined : `Unavailable right now${s.error ? `: ${s.error}` : ''}`}
+              >
+                {s.name}
+                <span className="news-nav-count">{s.ok ? countBy(n => n.source_id, s.id) : 'off'}</span>
+              </button>
+            ))}
           </div>
         </div>
       )}
@@ -193,7 +236,7 @@ export function NewsView({ isAuth }: { isAuth: boolean }) {
           <button className="icon-btn" onClick={() => setSidebarOpen(o => !o)} aria-label="Toggle sidebar">
             <Icon name="sidebar" size={16} />
           </button>
-          <span className="split-toolbar-title grow">{tab === 'all' ? 'GeekNews' : 'Flagged'}</span>
+          <span className="split-toolbar-title grow">{title}</span>
           <button className="icon-btn" onClick={() => load()} disabled={loading} aria-label="Refresh">
             <Icon name="refresh" size={16} style={{ animation: loading ? 'mail-spin 1s linear infinite' : undefined }} />
           </button>
@@ -207,13 +250,13 @@ export function NewsView({ isAuth }: { isAuth: boolean }) {
           <div className="news-empty">
             {tab === 'flagged'
               ? <Empty icon="flag" title="No flagged stories" hint="Flag a story to save it for later." />
-              : <Empty icon="news" title="No stories" hint="The feed is empty right now. Try refreshing." action={{ label: 'Refresh', onClick: () => load() }} />}
+              : <Empty icon="news" title="No stories" hint={filter.kind === 'all' ? 'The feeds are empty right now. Try refreshing.' : 'Nothing here right now. Try another source or refresh.'} action={{ label: 'Refresh', onClick: () => load() }} />}
           </div>
         ) : (
           <div className="news-list">
             {displayed.map((item, i) => (
               <NewsItemCard
-                key={i}
+                key={item.link || i}
                 item={item}
                 setItems={tab === 'all' ? setItemsWithSync : setFlaggedWithSync}
                 canFlag={isAuth}
