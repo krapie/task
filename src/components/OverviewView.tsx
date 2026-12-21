@@ -8,7 +8,7 @@ import {
 import { useRemote } from '../lib/useRemote'
 import type { CalendarEvent, GoalPeriod, MailThread, MailUnreadCounts, NewsCategory, NewsItem, RoutineHistory, Slot, Template, TodoItem } from '../types'
 import { writeNewsFilter } from '../lib/newsFilter'
-import { GoalsPanel, NeedsPanel, RoutinesPanel } from './OverviewInsights'
+import { GoalsPanel, NeedsPanel, RoutinesPanel, needsClear } from './OverviewInsights'
 import { Ring } from './Charts'
 import { Panel } from './OverviewPanel'
 import OverviewSecure, { type SecureView } from './OverviewSecure'
@@ -139,6 +139,8 @@ export function OverviewView(p: Props) {
     return sections.filter(s => s.items.length > 0)
   })
 
+  // With nothing that needs the owner, Routines and Goals move into the Needs you slot (the insights band is not drawn).
+  const clear = p.isAuth && needsClear(p.todos, today, mail, p.ready)
   // Routine history and goals feed both their own panels and the analysis that replaces Needs you when it is clear.
   const heatFrom = heatStart(today, 4)
   const routines = useRemote<RoutineHistory>(p.isAuth, () => api.overview.routines(heatFrom, today), `${heatFrom}|${today}`)
@@ -185,9 +187,9 @@ export function OverviewView(p: Props) {
     ro.observe(el)
     BANDS.forEach(b => { const n = band(b.key); if (n) ro.observe(n) })
     return () => ro.disconnect()
-  }, [news.data, news.failed, p.isAuth, p.isOwner])
+  }, [news.data, news.failed, p.isAuth, p.isOwner, clear])
 
-  const anyFixed = BANDS.some(b => stored[b.key] != null)
+  const anyFixed = BANDS.some(b => stored[b.key] != null && hs[b.key] > 0)
   const floor = anyFixed ? TOP_FLOOR : TOP_MIN
   // A stored height is kept inside what the window holds now: the day band's floor, and the other bands as they are.
   const applied = (k: BandKey): number | null => {
@@ -317,11 +319,11 @@ export function OverviewView(p: Props) {
         </Panel>
 
         {p.isAuth && (
-          <NeedsPanel todos={p.todos} today={today} routines={routines} goals={goals} live={counts.routine} ready={p.ready} mail={mail} onOpenTasks={p.onOpenTasks} onOpenMail={p.onOpenMail} />
+          <NeedsPanel todos={p.todos} today={today} routines={routines} goals={goals} live={counts.routine} ready={p.ready} clear={clear} mail={mail} onOpenTasks={p.onOpenTasks} onOpenMail={p.onOpenMail} onOpenGoals={p.onOpenGoals} />
         )}
       </div>
 
-      {p.isAuth && (
+      {p.isAuth && !clear && (
         <div className={`ov-band ov-insights${heights.ins != null ? ' ov-fixed' : ''}`}>
           <RoutinesPanel routines={routines} today={today} live={counts.routine} onOpen={p.onOpenTasks} />
           <GoalsPanel goals={goals} today={today} onOpen={p.onOpenGoals} />

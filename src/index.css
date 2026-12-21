@@ -4097,7 +4097,6 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, [tabindex]
 .ov-newscols .ov-group + .ov-group { margin-top: 0; }
 .ov-row { display: flex; align-items: center; gap: 11px; padding: 9px 0; border-bottom: 1px solid var(--kp-border); }
 .ov-row:hover { background: var(--kp-hover-bg); }
-.ov-row-static:hover { background: none; }
 .ov-row-text {
   flex: 1; min-width: 0; text-align: left; font-size: var(--kp-text-sm); color: var(--kp-fg-1);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
