@@ -1232,6 +1232,7 @@ export default function App() {
               }}
               onOpenMail={() => setView('mail')}
               onOpenNews={() => setView('news')}
+              onOpenGoals={() => { setView('routine'); setRoutineTab('goals') }}
               onOpenLife={v => setView(v)}
               onMailUnread={setMailUnread}
             />

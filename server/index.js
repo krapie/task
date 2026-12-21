@@ -14,6 +14,7 @@ import { occursOn } from './recurrence.js'
 import { ACTIVE as RESERVATION_ACTIVE, FINISHED as RESERVATION_FINISHED, STATES as RESERVATION_STATES, canMove, jobFromInput, sameBooking, PRESSED_ON_CANCEL, pushFor, kstDate, seriesPlan, seriesPush } from './reservations.js'
 import { AGENT_LOGIN_STATUSES, SEED_SITES, allowedDomains, duplicateOf, firstVisit, siteChanges, siteFromInput, tooManyDomains } from './browser-sites.js'
 import { browserSession } from './browser-session.js'
+import { addDays as addDaysStr, routineHistory, routineStreak } from './routine-history.js'
 import { CATEGORIES as NEWS_CATEGORIES, getNews, newsSources, sanitizeHtml, warmNews } from './news.js'
 
 const PORT = process.env.PORT || 3000
@@ -723,6 +724,33 @@ app.get('/api/daily-off', auth, async (req, res) => {
     'SELECT slot_date, reason FROM day_skips WHERE slot_date >= $1 AND slot_date <= $2 ORDER BY slot_date', [from, to]
   )
   res.json(rows)
+})
+
+// The Overview's routine heatmap: how each routine day went (done / total, day off) for from..to, and the streak
+// of finished days counted over the 90 days before `to`. Routines only (not bonus items, events or todos).
+const HISTORY_MAX_DAYS = 62
+const STREAK_LOOKBACK = 90
+app.get('/api/overview/routines', auth, async (req, res) => {
+  const { from, to } = req.query
+  // A real calendar date: 2026-13-45 or 9999-99-99 matches the pattern but is no date.
+  const real = d => { try { return DATE_RE.test(d ?? '') && addDaysStr(d, 0) === d } catch { return false } }
+  if (!real(from) || !real(to) || from > to) return res.status(400).json({ error: 'from and to (YYYY-MM-DD, from <= to) required' })
+  if (addDaysStr(from, HISTORY_MAX_DAYS) < to) return res.status(400).json({ error: `at most ${HISTORY_MAX_DAYS} days` })
+  const start = addDaysStr(to, -STREAK_LOOKBACK) < from ? addDaysStr(to, -STREAK_LOOKBACK) : from
+  const [t, c, k, o] = await Promise.all([
+    pool.query('SELECT id, slot, created_at FROM templates'),
+    pool.query('SELECT template_id, slot_date FROM template_completions WHERE slot_date >= $1 AND slot_date <= $2', [start, to]),
+    pool.query('SELECT template_id, slot_date FROM template_skips WHERE slot_date >= $1 AND slot_date <= $2', [start, to]),
+    pool.query('SELECT slot_date FROM day_skips WHERE slot_date >= $1 AND slot_date <= $2', [start, to]),
+  ])
+  const all = routineHistory({
+    from: start, to,
+    templates: t.rows,
+    completions: new Set(c.rows.map(r => `${r.template_id}|${r.slot_date}`)),
+    skips: new Set(k.rows.map(r => `${r.template_id}|${r.slot_date}`)),
+    dayOffs: new Set(o.rows.map(r => r.slot_date)),
+  })
+  res.json({ days: all.filter(d => d.date >= from), streak: routineStreak(all, to) })
 })
 
 app.post('/api/daily/dayoff', auth, async (req, res) => {

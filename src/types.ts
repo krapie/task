@@ -173,6 +173,10 @@ export interface NewsItem {
   category?: string
 }
 
+/** One routine day of the Overview heatmap: routines done of routines planned; `off` = a day off. */
+export interface RoutineDay { date: string; done: number; total: number; off: boolean }
+export interface RoutineHistory { days: RoutineDay[]; streak: number }
+
 export interface NewsCategory { id: string; name: string }
 export interface NewsSource { id: string; name: string; categories: string[]; ok: boolean; error: string | null }
 

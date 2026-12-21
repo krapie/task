@@ -8,6 +8,7 @@ import {
 import { useRemote } from '../lib/useRemote'
 import type { CalendarEvent, MailThread, MailUnreadCounts, NewsCategory, NewsItem, Slot, Template, TodoItem } from '../types'
 import { writeNewsFilter } from '../lib/newsFilter'
+import { GoalsPanel, NeedsPanel, RoutinesPanel } from './OverviewInsights'
 import { Ring } from './Charts'
 import { Panel } from './OverviewPanel'
 import OverviewSecure, { type SecureView } from './OverviewSecure'
@@ -42,6 +43,7 @@ interface Props {
   onOpenCalendar: (date: string) => void
   onOpenMail: () => void
   onOpenNews: () => void
+  onOpenGoals: () => void
   onOpenLife: (view: SecureView) => void
   onMailUnread: (n: number) => void
 }
@@ -116,8 +118,6 @@ export function OverviewView(p: Props) {
   const generalUnread = mail.data?.counts.general
   useEffect(() => { if (generalUnread != null) p.onMailUnread(generalUnread) }, [generalUnread]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The Inbox column only exists while there is unread mail; without it the day band is two columns wide.
-  const inboxEmpty = generalUnread === 0
   // News is a band of its own under the day band. One section per category, in the server's order (Korea, Finance, Tech, World): the newest three, at most two per publisher.
   // A category that fails or is empty is left out, so one dead source never blanks the panel.
   const news = useRemote<{ category: NewsCategory; items: NewsItem[] }[]>(p.isAuth, async () => {
@@ -186,7 +186,7 @@ export function OverviewView(p: Props) {
       className={`ov${p.chatButton ? ' ov-chat-clear' : ''}${p.isOwner ? ' ov-has-secure' : ''}`}
       style={p.isOwner && secureNow != null ? { '--ov-secure-h': `${secureNow}px`, '--ov-top-min': `${TOP_MIN}px` } as CSSProperties : undefined}
     >
-      <div className={`ov-band ov-top${p.isAuth && !inboxEmpty ? '' : ' ov-top-2'}`}>
+      <div className={`ov-band ov-top${p.isAuth ? '' : ' ov-top-2'}`}>
         <Panel title="Today" count={p.ready ? (left ? `${left} left` : today_.length ? 'all done' : '') : ''} onOpen={p.onOpenTasks} className="ov-today">
           {!p.ready ? <Loading rows={6} /> : items.length === 0 ? (
             <Empty compact icon="routine" title="Nothing planned today" hint="Routines, bonus tasks, events and todos due today show up here." />
@@ -255,43 +255,21 @@ export function OverviewView(p: Props) {
           )}
         </Panel>
 
-        {p.isAuth && !inboxEmpty && (
-          <Panel title="Inbox" onOpen={p.onOpenMail} className="ov-inbox">
-            {mail.failed && !mail.data ? <p className="ov-quiet">Mail is unavailable right now.</p>
-              : !mail.data ? <Loading rows={4} />
-              : (
-                <>
-                  <div className="ov-unread">
-                    <b>{mail.data.counts.general}</b>
-                    <span>unread{mail.data.counts.others > 0 ? ` · ${mail.data.counts.others} in Others` : ''}</span>
-                  </div>
-                  {mail.data.latest.length === 0 ? <p className="ov-quiet">No unread mail.</p> : (
-                    <ul className="ov-list ov-scroll">
-                      {mail.data.latest.map(t => {
-                        const from = t.from_name || t.from_address
-                        return (
-                          <li key={t.id}>
-                            <button type="button" className="ov-mailrow" onClick={p.onOpenMail}>
-                              <span className="ov-avatar" aria-hidden="true">{from.trim().charAt(0).toUpperCase() || '?'}</span>
-                              <span className="ov-mailbody">
-                                <span className="ov-mailtop"><b>{from}</b><span className="ov-meta">{timeAgo(t.received_at)}</span></span>
-                                <span className="ov-mailsubject">{t.subject || '(no subject)'}</span>
-                              </span>
-                            </button>
-                          </li>
-                        )
-                      })}
-                    </ul>
-                  )}
-                </>
-              )}
-          </Panel>
+        {p.isAuth && (
+          <NeedsPanel todos={p.todos} today={today} mail={mail} onOpenTasks={p.onOpenTasks} onOpenMail={p.onOpenMail} />
         )}
       </div>
 
+      {p.isAuth && (
+        <div className="ov-band ov-insights">
+          <RoutinesPanel enabled={p.isAuth} today={today} live={counts.routine} onOpen={p.onOpenTasks} />
+          <GoalsPanel enabled={p.isAuth} today={today} onOpen={p.onOpenGoals} />
+        </div>
+      )}
+
       {p.isAuth && !(news.data && news.data.length === 0) && (
         <div ref={newsRef} className="ov-band ov-newsband">
-          <Panel title="News" count={inboxEmpty && mail.data && mail.data.counts.others > 0 ? `No unread mail · ${mail.data.counts.others} in Others` : undefined} onOpen={p.onOpenNews} className="ov-news">
+          <Panel title="News" onOpen={p.onOpenNews} className="ov-news">
             {news.failed && !news.data ? <p className="ov-quiet">News is unavailable right now.</p>
               : !news.data ? <Loading rows={3} />
               : (

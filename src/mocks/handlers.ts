@@ -521,6 +521,19 @@ export const handlers: HttpHandler[] = [
   }),
 
   http.get('/api/news/flagged', async () => ok(list(db.news.filter((n) => n.flagged)))),
+  // Routine history for the Overview heatmap: a deterministic pattern, so a screenshot looks the same every run.
+  http.get('/api/overview/routines', async ({ request }) => {
+    const q = new URL(request.url).searchParams
+    const from = q.get('from') ?? '', to = q.get('to') ?? ''
+    const days: { date: string; done: number; total: number; off: boolean }[] = []
+    for (let d = new Date(`${from}T00:00:00Z`), i = 0; d <= new Date(`${to}T00:00:00Z`); d = new Date(d.getTime() + 86_400_000), i++) {
+      const dow = d.getUTCDay()
+      const total = dow === 0 || dow === 6 ? 2 : 4
+      const off = i === 9 || i === 10
+      days.push({ date: d.toISOString().slice(0, 10), total: off ? 0 : total, done: off ? 0 : (i * 7) % 5 === 0 ? 0 : (i * 3) % 4 === 0 ? Math.ceil(total / 2) : total, off })
+    }
+    return ok({ days, streak: 5 })
+  }),
   http.get('/api/news/sources', async () => ok({ categories: db.newsCategories, sources: db.newsSources })),
   http.get('/api/news', async ({ request }) => {
     const q = new URL(request.url).searchParams
