@@ -33,7 +33,7 @@ const uid = () => Math.random().toString(36).slice(2, 10)
 // "Assistant" profile: a question with table / book / Coupang opens the browser and waits for an approval;
 // anything else adds a calendar event. "Personal": a short read-only answer.
 // Each chat has a browser tab of its own (`conv:<id>`), so several chats can wait at once.
-interface MockApproval { id: string; kind?: 'action' | 'login'; summary: string; url: string | null; site?: { id: string; label: string } | null; created_at: string; session: string; conversation_id: string }
+interface MockApproval { id: string; kind?: 'action' | 'login' | 'site'; summary: string; url: string | null; site?: { id: string; label: string } | null; created_at: string; session: string; conversation_id: string }
 let approvals: MockApproval[] = []
 const decisions = new Map<string, 'approve' | 'deny'>()
 function ask(convId: string, a: Omit<MockApproval, 'id' | 'created_at' | 'session' | 'conversation_id'>): MockApproval {
@@ -256,6 +256,22 @@ function assistantChat({ request }: { request: Request }) {
           await sleep(300)
           send({ type: 'tool_result', id: 'r1', error: false, output: JSON.stringify(prop) })
           send({ type: 'text', text: '카드를 승인하면 내일 오전 9시에 시도합니다. 결제가 필요한 예약은 하지 않습니다.' })
+        } else if (profile === 'assistant' && /first visit|hotel|호텔/i.test(question)) {
+          // browser_open on a site that is not listed: the call waits for the owner's Allow, then the site is listed and opens.
+          const url = 'https://www.yanolja.com/hotel'
+          send({ type: 'text', text: 'I will look at hotels on Yanolja.' })
+          send({ type: 'tool', id: 'f1', name: 'browser_open', input: { url } })
+          const waiting = ask(convId, { kind: 'site', summary: 'Allow the browser to use yanolja.com and its subdomains? It is added to your site list for good (switch it off or remove it in Integrations).', url, site: { id: '', label: 'yanolja.com' } })
+          const result = await decisionOf(waiting)
+          if (result === 'approved') {
+            sites = [...sites, { ...mockSite('yanolja.com', 'https://www.yanolja.com/', ['yanolja.com'], false), note: 'Added on the first visit, with your consent', created_by: 'consent' }]
+            tabs.set(`conv:${convId}`, url)
+            send({ type: 'tool_result', id: 'f1', error: false, output: JSON.stringify({ url, title: 'Yanolja (mock)' }) })
+            send({ type: 'text', text: 'Yanolja is open and now in your site list.' })
+          } else {
+            send({ type: 'tool_result', id: 'f1', error: true, output: 'the owner said no to yanolja.com: do not open it and do not ask again in this chat' })
+            send({ type: 'text', text: 'Okay, I did not open Yanolja.' })
+          }
         } else if (profile === 'assistant' && /add .*site|new site|사이트 추가|opentable|yanolja/i.test(question)) {
           send({ type: 'text', text: 'Yanolja is not in the browser\'s list. I propose adding it:' })
           send({ type: 'tool', id: 'p1', name: 'propose_site', input: { label: 'Yanolja', url: 'https://www.yanolja.com/', note: 'Hotel booking' } })

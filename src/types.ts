@@ -285,7 +285,7 @@ export type AssistantProfile = 'assistant' | 'personal'
 export type AssistantChoice = 'auto' | AssistantProfile
 // kind "login": the assistant waits for the owner to sign in by hand; "action": a step that spends or submits.
 // `session` / `conversation_id`: the browser tab and the chat that wait (each chat has a tab of its own).
-export interface AssistantApproval { id: string; kind?: 'action' | 'login'; summary: string; url: string | null; site?: { id: string; label: string } | null; created_at: string; session?: string; conversation_id?: string | null }
+export interface AssistantApproval { id: string; kind?: 'action' | 'login' | 'site'; summary: string; url: string | null; site?: { id: string; label: string } | null; created_at: string; session?: string; conversation_id?: string | null }
 // One open tab of the assistant's browser: a chat (conv), a reservation run (job), a coding agent on the host (agent) or `main`.
 export interface BrowserSession { id: string; kind: 'main' | 'check' | 'conv' | 'job' | 'agent'; label?: string; conversation_id?: string; url: string; title: string; busy: boolean; idle_seconds: number; locked: boolean }
 export type SiteLoginStatus = 'unknown' | 'signed_in' | 'needs_login'

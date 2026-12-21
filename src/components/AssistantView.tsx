@@ -6,7 +6,7 @@ import { useEscToStop } from '../lib/useEscToStop'
 import { useStickToBottom } from '../lib/useStickToBottom'
 import { ask, assistantStore, browserSessionOf, dropQueued, isRemoteStreaming, moveChat, open, queuedFor, refreshList, remove, sendQueued, setChatProfile, setChoice, setError as setStoreError, startNew, stop, type QueuedPrompt } from '../lib/assistantStore'
 import { useApprovals } from '../lib/useApprovals'
-import { ActionCard, ApprovalCard, BrowserPanel, ReservationProposal, SiteProposal, WatchProposal, isApprovalTool, isWriteTool, requestSignIn } from './AssistantCards'
+import { ActionCard, ApprovalCard, BrowserPanel, ReservationProposal, SiteConsent, SiteProposal, WatchProposal, isApprovalTool, isWriteTool, requestSignIn } from './AssistantCards'
 import { IntegrationsView, ReservationLine, ScheduleView } from './AssistantTools'
 import StepUpBar from './StepUpBar'
 import { Icon } from './Icons'
@@ -261,6 +261,7 @@ export function TurnView({ turn, onOpenBrowser }: { turn: AssistantTurn; onOpenB
           if (isApprovalTool(p.name)) return <ApprovalCard key={p.id} part={p} onOpenBrowser={onOpenBrowser} />
           return <ToolCall key={p.id} part={p} />
         })}
+        {turn.state === 'streaming' && <SiteConsent />}
         {working && <p className="as-meta as-working">{turn.status ?? (tools ? 'Looking into it…' : 'Thinking…')}</p>}
         {turn.state === 'error' && <p className="as-error">{turn.error}</p>}
         {turn.done && (

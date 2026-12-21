@@ -12,7 +12,7 @@ import { poolOptions, warmPool } from './pool.js'
 import { noteAccess, NOTE_EDIT_AUDIT_WINDOW_MINUTES } from './notes-access.js'
 import { occursOn } from './recurrence.js'
 import { ACTIVE as RESERVATION_ACTIVE, FINISHED as RESERVATION_FINISHED, STATES as RESERVATION_STATES, canMove, jobFromInput, sameBooking, PRESSED_ON_CANCEL, pushFor, kstDate, seriesPlan, seriesPush } from './reservations.js'
-import { AGENT_LOGIN_STATUSES, SEED_SITES, allowedDomains, duplicateOf, siteChanges, siteFromInput, tooManyDomains } from './browser-sites.js'
+import { AGENT_LOGIN_STATUSES, SEED_SITES, allowedDomains, duplicateOf, firstVisit, siteChanges, siteFromInput, tooManyDomains } from './browser-sites.js'
 import { browserSession } from './browser-session.js'
 import { CATEGORIES as NEWS_CATEGORIES, getNews, newsSources, sanitizeHtml, warmNews } from './news.js'
 
@@ -2130,6 +2130,25 @@ app.delete('/api/assistant/browser/sites/:id', stepUpAuth, async (req, res) => {
 app.get('/internal/assistant/browser-sites', operatorAuth, async (_req, res) => {
   const rows = await listSites()
   res.json({ sites: rows.map(siteView), domains: allowedDomains(rows) })
+})
+
+// The assistant opened an address that is not on the list (docs/apps/browser-agent.md, "Sites", first visit). Without `add` this only says
+// what would happen (listed / disabled / new, with the domain that would be allowed). With `add` it lists the site for good: the operator
+// sends that only after the owner pressed Allow (the answer goes through the passkey session and its audit line), never on its own.
+app.post('/internal/assistant/browser-sites/first-visit', operatorAuth, async (req, res) => {
+  const rows = await listSites()
+  let v
+  try { v = firstVisit(rows, req.body?.url) } catch (err) { return badSite(res, err) }
+  if (v.status !== 'new') return res.json(v)
+  const s = v.site
+  if (!req.body?.add) return res.json({ status: 'new', label: s.label, domains: s.domains, url: s.url })
+  if (rows.length >= 100) return res.status(400).json({ error: 'at most 100 sites' })
+  if (duplicateOf(rows, s)) return res.status(409).json({ error: `already in the list as "${duplicateOf(rows, s).label}"` })
+  if (tooManyDomains(rows, s)) return res.status(400).json({ error: 'too many allowed domains in all (at most 200)' })
+  const id = randomUUID()
+  await pool.query('INSERT INTO browser_sites (id, label, url, domains, login_domains, note, quick_link, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)', [id, s.label, s.url, s.domains, s.login_domains, s.note, s.quick_link, 'consent'])
+  await audit(`assistant_site_consent:${id}:${s.domains.join(',')}`, req)
+  res.status(201).json({ status: 'added', label: s.label, domains: s.domains, synced: await pushBrowserConfig() })
 })
 
 app.post('/internal/assistant/browser-sites/:id/login-status', operatorAuth, async (req, res) => {

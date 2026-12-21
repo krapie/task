@@ -104,6 +104,21 @@ export function tooManyDomains(rows, site) {
   return allowedDomains([...others, { enabled: true, ...site }]).length > MAX_ALLOWED_DOMAINS
 }
 
+// The first visit of the assistant to an address (docs/apps/browser-agent.md, "Sites"): is it already allowed, switched off, or new?
+// A new one comes back as the site that would be added if the owner consents (the same rules as a site added by hand: https, one
+// site's domain, not a suffix, a hosting platform or the owner's own consoles; the domain is the host without "www.").
+export function firstVisit(rows, rawUrl) {
+  const u = startUrl(rawUrl)
+  const host = u.hostname.toLowerCase()
+  const covers = d => host === d || host.endsWith(`.${d}`)
+  const on = rows.filter(r => [...r.domains, ...r.login_domains].some(covers))
+  const live = on.find(r => r.enabled)
+  if (live) return { status: 'listed', label: live.label }
+  if (on.length) return { status: 'disabled', label: on[0].label }
+  const site = siteFromInput({ label: host.replace(/^www\./, ''), url: `${u.origin}/`, quick_link: false, note: 'Added on the first visit, with your consent' })
+  return { status: 'new', site }
+}
+
 // What a fresh install knows: the sites the browser could use before the list was editable (정부24 was dropped on the owner's request, 2026-11-18).
 export const SEED_SITES = [
   { label: 'Coupang', url: 'https://www.coupang.com/', domains: ['coupang.com'], quick_link: true },

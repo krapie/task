@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { allowedDomains, duplicateOf, MAX_ALLOWED_DOMAINS, normalizeDomain, SEED_SITES, siteChanges, siteFromInput, tooManyDomains } from '../server/browser-sites.js'
+import { allowedDomains, duplicateOf, firstVisit, MAX_ALLOWED_DOMAINS, normalizeDomain, SEED_SITES, siteChanges, siteFromInput, tooManyDomains } from '../server/browser-sites.js'
 
 test('a domain is one site: never a suffix, an address, the owner\'s consoles or a private name', () => {
   assert.equal(normalizeDomain(' Shop.Example.COM '), 'shop.example.com')
@@ -51,4 +51,25 @@ test('the union of allowed domains stays within what the worker takes', () => {
   assert.equal(MAX_ALLOWED_DOMAINS, 200)
   assert.equal(tooManyDomains(rows, { id: 'new', domains: ['one-more.example.com'], login_domains: [] }), true)
   assert.equal(tooManyDomains(rows, { id: 'r0', domains: ['only.example.com'], login_domains: [] }), false, 'changing a site replaces its domains')
+})
+
+test('first visit: a listed host (own or sign-in domain, any subdomain) is listed; a switched-off one stays off; a new one is the host without www', () => {
+  const rows = [
+    { label: 'Coupang', url: 'https://www.coupang.com/', domains: ['coupang.com'], login_domains: [], enabled: true },
+    { label: 'Shop', url: 'https://shop.example.net/', domains: ['shop.example.net'], login_domains: ['kakao.com'], enabled: true },
+    { label: 'Old', url: 'https://old.example.org/', domains: ['old.example.org'], login_domains: [], enabled: false },
+  ]
+  assert.deepEqual(firstVisit(rows, 'https://m.coupang.com/x'), { status: 'listed', label: 'Coupang' })
+  assert.deepEqual(firstVisit(rows, 'https://accounts.kakao.com/login'), { status: 'listed', label: 'Shop' })
+  assert.deepEqual(firstVisit(rows, 'https://old.example.org/'), { status: 'disabled', label: 'Old' })
+  const v = firstVisit(rows, 'https://www.hotel.example.com/rooms?x=1#top')
+  assert.equal(v.status, 'new')
+  assert.deepEqual(v.site, { label: 'hotel.example.com', url: 'https://www.hotel.example.com/', domains: ['hotel.example.com'], login_domains: [], note: 'Added on the first visit, with your consent', quick_link: false })
+  // a lookalike of a listed host is a different site
+  assert.equal(firstVisit(rows, 'https://notcoupang.com/').status, 'new')
+})
+
+test('first visit refuses what a site added by hand would refuse', () => {
+  for (const bad of ['http://a.example.com/', 'https://u:p@a.example.com/', 'https://admin.kevinprk.com/', 'https://github.io/', 'https://x.cluster.local/', 'https://10.0.0.1/', 'https://co.kr/', 'not a url']) assert.throws(() => firstVisit([], bad), undefined, bad)
+  assert.equal(firstVisit([], 'https://someone.github.io/').status, 'new') // a tenant is one site
 })

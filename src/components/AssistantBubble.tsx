@@ -65,7 +65,8 @@ export default function AssistantBubble({ isAuth, onOpenTab }: { isAuth: boolean
   const earlier = chat.turns.length - 1
   const queued = queuedFor(s)
   // The open chat's last turn shows its own approval card; the panel adds the ones asked anywhere else.
-  const asking = last?.parts.some(p => p.kind === 'tool' && /(^|__)request_approval$/.test(p.name) && !p.result)
+  // A first-visit consent (browser_open waiting) is drawn at the end of the turn itself.
+  const asking = last?.parts.some(p => p.kind === 'tool' && /(^|__)(request_approval|browser_open)$/.test(p.name) && !p.result)
 
   // Also keeps the expiry lock timer running while only the button is used.
   const { unlocked, busy: unlocking, error, unlock: doUnlock } = useStepUp('assistant', isAuth, () => setInput(''))

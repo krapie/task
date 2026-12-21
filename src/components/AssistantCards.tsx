@@ -21,10 +21,12 @@ export const isWriteTool = (name: string) => WRITE_TOOL.test(name)
 const isLoginTool = (name: string) => /(^|__)browser_request_login$/.test(name)
 export const isApprovalTool = (name: string) => /(^|__)(request_approval|browser_request_login)$/.test(name)
 
-// Two kinds of waiting question: approve a risky step, or "I'm signed in" after the owner signed in by hand.
+// Three kinds of waiting question: approve a risky step, "I'm signed in" after the owner signed in by hand, or allow a site on its first visit.
 const approvalWords = (kind?: string) => kind === 'login'
   ? { head: 'Sign in needed', yes: '', no: 'Cancel', yesDone: 'Signed in: the assistant saw your account', noDone: 'Cancelled' } // nothing to press when done: the assistant watches the page
-  : { head: 'Needs your approval', yes: 'Approve', no: 'Deny', yesDone: 'Approved', noDone: 'Denied' }
+  : kind === 'site'
+    ? { head: 'Allow this site?', yes: 'Allow', no: 'Deny', yesDone: 'Allowed and added to your sites', noDone: 'Denied' }
+    : { head: 'Needs your approval', yes: 'Approve', no: 'Deny', yesDone: 'Approved', noDone: 'Denied' }
 
 interface ActionResult { created?: 'event' | 'todo' | 'task'; updated?: 'event' | 'todo'; id?: string; title?: string; text?: string; start_date?: string; end_date?: string; time?: string | null; due_date?: string | null; slot_date?: string; completed?: boolean }
 
@@ -787,6 +789,39 @@ export function SiteProposal({ part }: { part: ToolPart }) {
             <button type="button" className="btn-ghost btn-sm" onClick={() => setState('dismissed')} disabled={state === 'adding'}>Dismiss</button>
           </>
         )}
+      </div>
+    </div>
+  )
+}
+
+// The first visit of the assistant to a site that is not on the list (browser_open waits for this answer): shown at the end of the
+// running turn, where the owner is looking. Allow lists the site for good; the open goes on by itself.
+export function SiteConsent() {
+  const chatId = useSyncExternalStore(assistantStore.subscribe, () => assistantStore.get().chat.id)
+  const { approvals, forget } = useApprovals(1500)
+  const ask = approvalForChat(approvals.filter(a => a.kind === 'site'), chatId)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  if (!ask) return null
+  const decide = async (d: 'approve' | 'deny') => {
+    setBusy(true)
+    setError(null)
+    try { await api.assistant.decide(ask.id, d); forget(ask.id) } catch (err) { setError(err instanceof Error ? err.message : String(err)) } finally { setBusy(false) }
+  }
+  const words = approvalWords('site')
+  return (
+    <div className="as-proposal as-approval">
+      <div className="as-proposal-head">
+        <Icon name="globe" size={14} />
+        <span className="as-proposal-kind">{words.head}</span>
+        {ask.site?.label && <span className="as-proposal-title">{ask.site.label}</span>}
+      </div>
+      <p className="as-proposal-summary">{ask.summary}</p>
+      {ask.url && <p className="as-meta as-approval-url">{ask.url}</p>}
+      {error && <p className="as-error">{error}</p>}
+      <div className="as-proposal-actions">
+        <button type="button" className="btn-primary btn-sm" onClick={() => decide('approve')} disabled={busy}>{words.yes}</button>
+        <button type="button" className="btn-ghost btn-sm" onClick={() => decide('deny')} disabled={busy}>{words.no}</button>
       </div>
     </div>
   )
