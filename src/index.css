@@ -4097,6 +4097,7 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, [tabindex]
 .ov-newscols .ov-group + .ov-group { margin-top: 0; }
 .ov-row { display: flex; align-items: center; gap: 11px; padding: 9px 0; border-bottom: 1px solid var(--kp-border); }
 .ov-row:hover { background: var(--kp-hover-bg); }
+.ov-row-static:hover { background: none; }
 .ov-row-text {
   flex: 1; min-width: 0; text-align: left; font-size: var(--kp-text-sm); color: var(--kp-fg-1);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -4276,7 +4277,12 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, [tabindex]
      empty in a tall window) and gives way first in a short one, down to a floor that keeps Today readable. */
   .ov-has-secure .ov-top { flex: 1 1 auto; }
   /* News is a full-width band of its own: one column per category, as tall as its stories. */
-  .ov-newsband { flex: 0 0 auto; border-top: 1px solid var(--kp-border); }
+  .ov-newsband { flex: 0 0 auto; position: relative; border-top: 1px solid var(--kp-border); }
+  /* The owner dragged the line above a band (Insights, News): it keeps that height and its panels scroll inside. */
+  .ov-insights.ov-fixed { flex: 0 0 var(--ov-ins-h); min-height: 0; grid-template-rows: minmax(0, 1fr); }
+  .ov-insights.ov-fixed > .ov-panel { overflow-y: auto; }
+  .ov-newsband.ov-fixed { flex: 0 0 var(--ov-news-h); min-height: 0; }
+  .ov-newsband.ov-fixed > .ov-panel { flex: 1 1 auto; overflow-y: auto; }
   .ov-news { border-bottom: none; padding-top: var(--kp-space-3); padding-bottom: var(--kp-space-2); }
   /* The chat button floats over the bottom right corner: the locked band's unlock button keeps clear of it. */
   .ov-chat-clear .ov-secure-head { padding-right: 78px; }
@@ -4324,7 +4330,7 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, [tabindex]
 .ov-goalname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--kp-text-xs); color: var(--kp-fg-2); }
 @media (min-width: 900px) {
   /* Routines take the first column and Goals the other two, so the hairline between the first two columns still lines up. */
-  .ov-insights { flex: 0 0 auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--kp-border); }
+  .ov-insights { flex: 0 0 auto; position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--kp-border); }
   .ov-insights > .ov-panel { border-bottom: none; border-left: 1px solid var(--kp-border); }
   .ov-insights > .ov-panel:first-child { border-left: none; }
   .ov-goals { grid-column: span 2; }
@@ -4336,7 +4342,7 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, [tabindex]
 
 /* A window under 1000 px high: two stories per category, so the day band keeps its room. */
 @media (min-width: 900px) and (max-height: 1000px) {
-  .ov-newscols .ov-list > li:nth-child(n + 3) { display: none; }
+  .ov-newsband:not(.ov-fixed) .ov-newscols .ov-list > li:nth-child(n + 3) { display: none; }
 }
 /* A tall window (1227px high and up): airier rows, so the lists fill their panels instead of ending halfway. */
 @media (min-width: 900px) and (min-height: 1000px) {

@@ -1,9 +1,7 @@
 import { useMemo } from 'react'
-import { api } from '../lib/api'
 import { timeAgo } from '../lib/format'
-import { goalProgress, heatPercent, heatStart, heatWeeks, overdueTodos } from '../lib/overview'
-import { useRemote } from '../lib/useRemote'
-import type { MailThread, MailUnreadCounts, TodoItem } from '../types'
+import { goalPace, goalProgress, heatPercent, heatWeeks, overdueTodos, routineAnalysis } from '../lib/overview'
+import type { GoalPeriod, MailThread, MailUnreadCounts, RoutineHistory, TodoItem } from '../types'
 import { Panel } from './OverviewPanel'
 import { Loading } from './Ui'
 
@@ -14,28 +12,36 @@ const MAIL_LIMIT = 3
 const HEAT_WEEKS = 4
 const DAY_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
 
+// A request the Overview owns (see useRemote): the panels below share one copy of the routine history and the goals.
+export interface Remote<T> { data: T | null; failed: boolean }
+
 interface NeedsProps {
   todos: TodoItem[]
   today: string
+  routines: Remote<RoutineHistory>
+  goals: Remote<GoalPeriod[]>
+  live: { done: number; total: number }
+  // The app's own state (todos) has loaded.
+  ready: boolean
   mail: { data: { counts: MailUnreadCounts; latest: MailThread[] } | null; failed: boolean }
   onOpenTasks: () => void
   onOpenMail: () => void
 }
 
-// Only what has something to do: todos past their date and unread mail. An empty panel says so in one line.
-export function NeedsPanel({ todos, today, mail, onOpenTasks, onOpenMail }: NeedsProps) {
+// Only what has something to do: todos past their date and unread mail. When there is nothing, the panel turns
+// into a short analysis of the routines and the goals instead of an empty "All clear".
+export function NeedsPanel({ todos, today, routines, goals, live, ready, mail, onOpenTasks, onOpenMail }: NeedsProps) {
   const overdue = useMemo(() => overdueTodos(todos, today), [todos, today])
   const unread = mail.data?.counts.general ?? 0
   const others = mail.data?.counts.others ?? 0
-  const waiting = !mail.data && !mail.failed
+  const waiting = (!mail.data && !mail.failed) || !ready
   const mailDown = mail.failed && !mail.data
-  const clear = overdue.length === 0 && unread === 0 && !mailDown
+  const clear = overdue.length === 0 && unread === 0 && !mailDown && !waiting
+  if (clear) return <AnalysisPanel today={today} routines={routines} goals={goals} live={live} others={others} />
   return (
     <Panel title="Needs you" className="ov-needs">
       {waiting && overdue.length === 0 ? <Loading rows={3} /> : overdue.length === 0 && mailDown ? (
         <p className="ov-quiet">Mail is unavailable right now, and nothing is overdue.</p>
-      ) : clear ? (
-        <p className="ov-quiet">All clear: nothing overdue and no unread mail{others > 0 ? ` (${others} in Others)` : ''}.</p>
       ) : (
         <div className="ov-scroll">
           {overdue.length > 0 && (
@@ -84,12 +90,63 @@ export function NeedsPanel({ todos, today, mail, onOpenTasks, onOpenMail }: Need
   )
 }
 
-interface RoutinesProps { enabled: boolean; today: string; live: { done: number; total: number }; onOpen: () => void }
+const signed = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : '±'}${Math.abs(n)}`
+
+// Shown where Needs you would be when nothing is overdue and no mail is unread.
+function AnalysisPanel({ today, routines, goals, live, others }: { today: string; routines: Remote<RoutineHistory>; goals: Remote<GoalPeriod[]>; live: { done: number; total: number }; others: number }) {
+  const weeks = useMemo(() => heatWeeks(routines.data?.days ?? [], today, HEAT_WEEKS, live), [routines.data, today, live])
+  const r = useMemo(() => routineAnalysis(weeks), [weeks])
+  const bars = useMemo(() => (goals.data ? goalProgress(goals.data, today) : []), [goals.data, today])
+  const waiting = (!routines.data && !routines.failed) || (!goals.data && !goals.failed)
+  const rows: { key: string; text: string; meta: string }[] = []
+  if (r.thisWeek != null) {
+    rows.push({ key: 'week', text: 'This week', meta: r.lastWeek != null ? `${r.thisWeek}% · ${signed(r.thisWeek - r.lastWeek)} pts vs last week` : `${r.thisWeek}%` })
+  }
+  if (r.weak) rows.push({ key: 'weak', text: `Weakest day: ${r.weak.day}`, meta: `${r.weak.percent}% done` })
+  if (r.plannedDays > 0) rows.push({ key: 'full', text: 'Days fully done', meta: `${r.fullDays} of ${r.plannedDays}` })
+  const lagging = bars.flatMap(b => b.categories.filter(c => c.done === 0).map(c => ({ key: `${b.id}-${c.id}`, text: `${c.name}: nothing done in ${b.label}`, meta: `0/${c.total}` })))
+  return (
+    <Panel title="Analysis" count={`all clear${others > 0 ? ` · ${others} in Others` : ''}`} className="ov-analysis">
+      {waiting ? <Loading rows={4} /> : (
+        <div className="ov-scroll">
+          {rows.length > 0 && (
+            <div className="ov-group">
+              <div className="ov-sub">Routines · last {HEAT_WEEKS} weeks</div>
+              <ul className="ov-list">
+                {rows.map(x => <li key={x.key} className="ov-row ov-row-static"><span className="ov-row-text">{x.text}</span><span className="ov-meta">{x.meta}</span></li>)}
+              </ul>
+            </div>
+          )}
+          {bars.length > 0 && (
+            <div className="ov-group">
+              <div className="ov-sub">Goals · against the calendar</div>
+              <ul className="ov-list">
+                {bars.map(b => {
+                  const pace = goalPace(b)
+                  return (
+                    <li key={b.id} className="ov-row ov-row-static">
+                      <span className="ov-row-text">{b.label}: {Math.round((b.done / b.total) * 100)}% done, {b.elapsed}% of the time</span>
+                      <span className="ov-meta">{pace >= 5 ? 'ahead' : pace <= -5 ? 'behind' : 'on pace'}</span>
+                    </li>
+                  )
+                })}
+                {lagging.slice(0, 3).map(x => <li key={x.key} className="ov-row ov-row-static"><span className="ov-row-text">{x.text}</span><span className="ov-meta">{x.meta}</span></li>)}
+              </ul>
+            </div>
+          )}
+          {routines.failed && !routines.data && <p className="ov-quiet">Routine history is unavailable right now.</p>}
+          {goals.failed && !goals.data && <p className="ov-quiet">Goals are unavailable right now.</p>}
+          {rows.length === 0 && bars.length === 0 && !routines.failed && !goals.failed && <p className="ov-quiet">All clear: nothing overdue and no unread mail.</p>}
+        </div>
+      )}
+    </Panel>
+  )
+}
+
+interface RoutinesProps { routines: Remote<RoutineHistory>; today: string; live: { done: number; total: number }; onOpen: () => void }
 
 // Four weeks of routine days, a cell each: how many routines were done of those planned (Monday first).
-export function RoutinesPanel({ enabled, today, live, onOpen }: RoutinesProps) {
-  const start = heatStart(today, HEAT_WEEKS)
-  const hist = useRemote(enabled, () => api.overview.routines(start, today), `${start}|${today}`)
+export function RoutinesPanel({ routines: hist, today, live, onOpen }: RoutinesProps) {
   const weeks = useMemo(() => heatWeeks(hist.data?.days ?? [], today, HEAT_WEEKS, live), [hist.data, today, live])
   const all = weeks.flat()
   const week = weeks[weeks.length - 1]
@@ -133,8 +190,7 @@ function Bar({ done, total, thin }: { done: number; total: number; thin?: boolea
 }
 
 // The year's and this half's goals: one bar per period, then its categories. Periods without items are left out.
-export function GoalsPanel({ enabled, today, onOpen }: { enabled: boolean; today: string; onOpen: () => void }) {
-  const goals = useRemote(enabled, () => api.goals.getAll(), today)
+export function GoalsPanel({ goals, today, onOpen }: { goals: Remote<GoalPeriod[]>; today: string; onOpen: () => void }) {
   const bars = useMemo(() => (goals.data ? goalProgress(goals.data, today) : []), [goals.data, today])
   return (
     <Panel title="Goals" onOpen={onOpen} className="ov-goals">

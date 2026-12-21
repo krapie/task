@@ -12,7 +12,9 @@ const initialQuery = new URLSearchParams(location.search)
 const q = () => initialQuery
 const empty = () => q().get('scenario') === 'empty'
 // ?scenario=inboxzero: everything else as usual, but no unread mail (the Overview shows News in the Inbox slot)
-const inboxZero = () => q().get('scenario') === 'inboxzero'
+// ?scenario=allclear: no unread mail and no overdue todo either (the Overview shows the analysis in place of Needs you)
+const allClear = () => q().get('scenario') === 'allclear'
+const inboxZero = () => q().get('scenario') === 'inboxzero' || allClear()
 const latency = () => Number(q().get('latency')) || 120
 
 const ok = async <T>(body: T, status = 200) => {
@@ -451,7 +453,7 @@ export const handlers: HttpHandler[] = [
     return ok(db.settings)
   }),
 
-  http.get('/api/todos', async () => ok(list(db.todos))),
+  http.get('/api/todos', async () => ok(list(allClear() ? db.todos.filter((t) => !t.due_date || t.due_date >= new Date().toLocaleDateString('sv')) : db.todos))),
   http.post('/api/todos', async ({ request }) => {
     const b = (await request.json()) as { text: string; due_date?: string }
     const t = { id: `td-${uid()}`, text: b.text, completed: false, due_date: b.due_date ?? null, created_at: new Date().toISOString() }

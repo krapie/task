@@ -17,17 +17,19 @@ interface Props {
 
 export function Splitter({ label, current, min, max, onChange }: Props) {
   const [dragging, setDragging] = useState(false)
-  const fit = (px: number) => Math.round(Math.min(Math.max(px, min), Math.max(min, max)))
+  // A band already taller than `max` (a short window) is not shrunk by the first move: it may stay as it is.
+  const fit = (px: number, hi = max) => Math.round(Math.min(Math.max(px, min), Math.max(min, hi)))
 
   const start = (e: ReactPointerEvent<HTMLDivElement>) => {
     e.preventDefault()
     const el = e.currentTarget
     const from = { y: e.clientY, h: current() }
-    let last = fit(from.h)
+    const hi = Math.max(max, from.h)
+    let last = fit(from.h, hi)
     let moved = false
     el.setPointerCapture(e.pointerId)
     setDragging(true)
-    const move = (ev: PointerEvent) => { moved = true; last = fit(from.h + from.y - ev.clientY); onChange(last, false) }
+    const move = (ev: PointerEvent) => { moved = true; last = fit(from.h + from.y - ev.clientY, hi); onChange(last, false) }
     const up = () => {
       el.removeEventListener('pointermove', move)
       el.removeEventListener('pointerup', up)
@@ -44,7 +46,8 @@ export function Splitter({ label, current, min, max, onChange }: Props) {
   const onKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
       e.preventDefault()
-      onChange(fit(current() + (e.key === 'ArrowUp' ? STEP : -STEP)), true)
+      const now = current()
+      onChange(fit(now + (e.key === 'ArrowUp' ? STEP : -STEP), Math.max(max, now)), true)
     } else if (e.key === 'Home') {
       e.preventDefault()
       onChange(null, true)

@@ -196,7 +196,15 @@ export function heatPercent(cells: HeatCell[]): number | null {
 
 // ── Goals ──────────────────────────────────────────────────────────────────
 
-export interface GoalBar { id: string; label: string; done: number; total: number; categories: { id: string; name: string; done: number; total: number }[] }
+export interface GoalBar { id: string; label: string; done: number; total: number; elapsed: number; categories: { id: string; name: string; done: number; total: number }[] }
+
+// How much of the year (or half) has passed on `today`, as a whole percent.
+function periodElapsed(kind: 'year' | 'half', year: number, half: number | null | undefined, today: string): number {
+  const first = kind === 'year' ? `${year}-01-01` : half === 2 ? `${year}-07-01` : `${year}-01-01`
+  const next = kind === 'year' ? `${year + 1}-01-01` : half === 2 ? `${year + 1}-01-01` : `${year}-07-01`
+  const span = diffDays(first, next)
+  return Math.max(0, Math.min(100, Math.round((diffDays(first, today) / span) * 100)))
+}
 
 // The year's and the current half's goals, with progress per category. Crossed-out items are dropped; a period
 // without any item is left out (an empty bar says nothing).
@@ -216,8 +224,44 @@ export function goalProgress(periods: GoalPeriod[], today: string): GoalBar[] {
         label: p.kind === 'year' ? `${p.year}` : `${p.year} · H${p.half}`,
         done: categories.reduce((n, c) => n + c.done, 0),
         total: categories.reduce((n, c) => n + c.total, 0),
+        elapsed: periodElapsed(p.kind === 'year' ? 'year' : 'half', year, p.half, today),
         categories,
       }
     })
     .filter(b => b.total > 0)
 }
+
+// ── Analysis (shown in place of Needs you when nothing needs the owner) ─────
+
+const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+
+export interface RoutineAnalysis {
+  weak: { day: string; percent: number } | null // the weekday done least often (needs two planned days of it)
+  thisWeek: number | null
+  lastWeek: number | null
+  fullDays: number // days with every routine done
+  plannedDays: number
+}
+
+// What the heatmap's weeks say: the weakest weekday, this week against the one before, and the days done in full.
+export function routineAnalysis(allWeeks: HeatCell[][]): RoutineAnalysis {
+  // Today is still going: its cell would count a half-done day against the owner, so it is left out until tomorrow.
+  const weeks = allWeeks.map(w => w.map(c => (c.today ? { ...c, level: 'future' as const, done: 0, total: 0 } : c)))
+  const planned = weeks.flat().filter(c => c.level !== 'future' && c.total > 0)
+  const byDay = DAY_NAMES.map((day, i) => {
+    const cells = planned.filter(c => weeks.some(w => w[i] === c))
+    const total = cells.reduce((n, c) => n + c.total, 0)
+    return { day, count: cells.length, percent: total ? Math.round((cells.reduce((n, c) => n + c.done, 0) / total) * 100) : 0 }
+  }).filter(d => d.count >= 2)
+  const weak = byDay.length ? byDay.reduce((a, b) => (b.percent < a.percent ? b : a)) : null
+  return {
+    weak: weak ? { day: weak.day, percent: weak.percent } : null,
+    thisWeek: weeks.length ? heatPercent(weeks[weeks.length - 1]) : null,
+    lastWeek: weeks.length > 1 ? heatPercent(weeks[weeks.length - 2]) : null,
+    fullDays: planned.filter(c => c.done >= c.total).length,
+    plannedDays: planned.length,
+  }
+}
+
+// Progress against time: positive = ahead of the calendar, negative = behind.
+export const goalPace = (b: GoalBar): number => Math.round((b.done / b.total) * 100) - b.elapsed

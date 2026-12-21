@@ -2,11 +2,11 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { api } from '../lib/api'
 import { timeAgo } from '../lib/format'
 import {
-  eventDensity, relativeDay, todayCounts, todayItems, todayString, undatedTodos, upcomingEvents,
+  eventDensity, heatStart, relativeDay, todayCounts, todayItems, todayString, undatedTodos, upcomingEvents,
   type DayData, type TodayItem, type TodayKind,
 } from '../lib/overview'
 import { useRemote } from '../lib/useRemote'
-import type { CalendarEvent, MailThread, MailUnreadCounts, NewsCategory, NewsItem, Slot, Template, TodoItem } from '../types'
+import type { CalendarEvent, GoalPeriod, MailThread, MailUnreadCounts, NewsCategory, NewsItem, RoutineHistory, Slot, Template, TodoItem } from '../types'
 import { writeNewsFilter } from '../lib/newsFilter'
 import { GoalsPanel, NeedsPanel, RoutinesPanel } from './OverviewInsights'
 import { Ring } from './Charts'
@@ -63,23 +63,32 @@ const GROUPS: { kind: TodayKind; label: string }[] = [
   { kind: 'todo', label: 'Todos' },
 ]
 
-// The owner can drag the line between the day band and the private band (desktop only; a phone stacks the
-// panels). The private band's height is remembered per browser; no value = its content height, as before.
-// The limits keep the private band's header and a locked row, and the day band's Today ring and a few rows.
-const SECURE_KEY = 'kp-ov-secure-h'
-const SECURE_MIN = 150
-const TOP_MIN = 320
-function readSecureH(): number | null {
+// The owner can drag the lines between the bands under the day band (desktop only; a phone stacks the panels):
+// Insights, News and Private each take the height they are dragged to, kept per browser. No value = the band's
+// content height, as before. Dragging a line up grows the band below it; the room comes from the bands above it
+// (nearest first, down to their floors) and then from the day band, which keeps a floor that shows Today's ring
+// and a few rows. A band that is shorter than its content scrolls inside.
+type BandKey = 'ins' | 'news' | 'sec'
+const BANDS: { key: BandKey; storage: string; min: number; css: string; label: string }[] = [
+  { key: 'ins', storage: 'kp-ov-insights-h', min: 100, css: '--ov-ins-h', label: 'Resize the insights band' },
+  { key: 'news', storage: 'kp-ov-news-h', min: 80, css: '--ov-news-h', label: 'Resize the news band' },
+  { key: 'sec', storage: 'kp-ov-secure-h', min: 150, css: '--ov-secure-h', label: 'Resize the private band' },
+]
+const TOP_MIN = 320 // the day band's floor when no band was sized by hand
+const TOP_FLOOR = 200 // ... and while one is
+type Heights = Record<BandKey, number>
+type Stored = Record<BandKey, number | null>
+function readH(key: string): number | null {
   try {
-    const v = Number(localStorage.getItem(SECURE_KEY))
+    const v = Number(localStorage.getItem(key))
     if (Number.isFinite(v) && v > 0) return v
   } catch { /* nothing remembered */ }
   return null
 }
-function writeSecureH(v: number | null) {
+function writeH(key: string, v: number | null) {
   try {
-    if (v == null) localStorage.removeItem(SECURE_KEY)
-    else localStorage.setItem(SECURE_KEY, String(v))
+    if (v == null) localStorage.removeItem(key)
+    else localStorage.setItem(key, String(v))
   } catch { /* the height is not remembered */ }
 }
 
@@ -130,6 +139,11 @@ export function OverviewView(p: Props) {
     return sections.filter(s => s.items.length > 0)
   })
 
+  // Routine history and goals feed both their own panels and the analysis that replaces Needs you when it is clear.
+  const heatFrom = heatStart(today, 4)
+  const routines = useRemote<RoutineHistory>(p.isAuth, () => api.overview.routines(heatFrom, today), `${heatFrom}|${today}`)
+  const goals = useRemote<GoalPeriod[]>(p.isAuth, () => api.goals.getAll(), today)
+
   const toggle = (i: TodayItem) => {
     if (i.kind === 'event') p.onToggleEvent(i.id)
     else if (i.kind === 'routine') p.onToggleRoutine(i.id)
@@ -152,31 +166,78 @@ export function OverviewView(p: Props) {
 
   const doneAll = today_.length > 0 && left === 0
 
-  // Height of the private band: the stored value, kept inside the limits for the window as it is now.
+  // Band heights: what the owner dragged them to (`stored`), and what each band measures now (`hs`).
   const ovRef = useRef<HTMLDivElement>(null)
-  const newsRef = useRef<HTMLDivElement>(null)
   const [boxH, setBoxH] = useState(0)
-  const [newsH, setNewsH] = useState(0)
-  const [secureH, setSecureH] = useState<number | null>(readSecureH)
+  const [hs, setHs] = useState<Heights>({ ins: 0, news: 0, sec: 0 })
+  const [stored, setStored] = useState<Stored>(() => ({ ins: readH(BANDS[0].storage), news: readH(BANDS[1].storage), sec: readH(BANDS[2].storage) }))
   useLayoutEffect(() => {
     const el = ovRef.current
     if (!el) return
-    const measure = () => { setBoxH(el.clientHeight); setNewsH(newsRef.current?.offsetHeight ?? 0) }
+    const band = (k: BandKey) => el.querySelector<HTMLElement>({ ins: '.ov-insights', news: '.ov-newsband', sec: '.ov-secure' }[k])
+    const measure = () => {
+      setBoxH(el.clientHeight)
+      const next = { ins: band('ins')?.offsetHeight ?? 0, news: band('news')?.offsetHeight ?? 0, sec: band('sec')?.offsetHeight ?? 0 }
+      setHs(prev => (prev.ins === next.ins && prev.news === next.news && prev.sec === next.sec ? prev : next))
+    }
     measure()
     const ro = new ResizeObserver(measure)
     ro.observe(el)
-    if (newsRef.current) ro.observe(newsRef.current)
+    BANDS.forEach(b => { const n = band(b.key); if (n) ro.observe(n) })
     return () => ro.disconnect()
-  }, [news.data, news.failed])
-  const secureMax = Math.max(SECURE_MIN, boxH - TOP_MIN - newsH)
-  const secureNow = secureH == null ? null : Math.round(Math.min(Math.max(secureH, SECURE_MIN), secureMax))
-  const splitter = (
+  }, [news.data, news.failed, p.isAuth, p.isOwner])
+
+  const anyFixed = BANDS.some(b => stored[b.key] != null)
+  const floor = anyFixed ? TOP_FLOOR : TOP_MIN
+  // A stored height is kept inside what the window holds now: the day band's floor, and the other bands as they are.
+  const applied = (k: BandKey): number | null => {
+    const v = stored[k]
+    if (v == null || boxH === 0) return null
+    const me = BANDS.find(b => b.key === k)!
+    const others = BANDS.filter(b => b.key !== k).reduce((n, b) => n + (hs[b.key] === 0 ? 0 : stored[b.key] != null ? b.min : hs[b.key]), 0)
+    return Math.round(Math.max(me.min, Math.min(v, boxH - floor - others)))
+  }
+  const heights = { ins: applied('ins'), news: applied('news'), sec: applied('sec') }
+  const rootStyle: Record<string, string> = {}
+  BANDS.forEach(b => { const h = heights[b.key]; if (h != null) rootStyle[b.css] = `${h}px` })
+  if (anyFixed) rootStyle['--ov-top-min'] = `${TOP_FLOOR}px`
+
+  // One drag moves from a snapshot taken at its first step, so growing and shrinking again in one drag is exact.
+  const drag = useRef<{ hs: Heights; stored: Stored } | null>(null)
+  const setBand = (k: BandKey, px: number | null, final: boolean) => {
+    if (px == null) {
+      drag.current = null
+      setStored(s => ({ ...s, [k]: null }))
+      writeH(BANDS.find(b => b.key === k)!.storage, null)
+      return
+    }
+    const snap = drag.current ?? { hs: { ...hs }, stored: { ...stored } }
+    drag.current = final ? null : snap
+    const i = BANDS.findIndex(b => b.key === k)
+    const next: Stored = { ...snap.stored, [k]: px }
+    const others = BANDS.reduce((n, b, j) => (j === i ? n : n + snap.hs[b.key]), 0)
+    let deficit = px + others - (boxH - floor)
+    for (let j = i - 1; j >= 0 && deficit > 0; j--) {
+      const b = BANDS[j]
+      const take = Math.min(deficit, Math.max(0, snap.hs[b.key] - b.min))
+      if (take > 0) { next[b.key] = snap.hs[b.key] - take; deficit -= take }
+    }
+    setStored(next)
+    if (final) BANDS.forEach(b => { if (next[b.key] !== snap.stored[b.key]) writeH(b.storage, next[b.key]) })
+  }
+  const maxFor = (k: BandKey) => {
+    const i = BANDS.findIndex(b => b.key === k)
+    const below = BANDS.slice(i + 1).reduce((n, b) => n + hs[b.key], 0)
+    const aboveMin = BANDS.slice(0, i).reduce((n, b) => n + (hs[b.key] > 0 ? Math.min(b.min, hs[b.key]) : 0), 0)
+    return Math.max(BANDS[i].min, boxH - floor - below - aboveMin)
+  }
+  const splitter = (k: BandKey) => (
     <Splitter
-      label="Resize the private band"
-      current={() => ovRef.current?.querySelector<HTMLElement>('.ov-secure')?.offsetHeight ?? SECURE_MIN}
-      min={SECURE_MIN}
-      max={secureMax}
-      onChange={(px, final) => { setSecureH(px); if (final) writeSecureH(px) }}
+      label={BANDS.find(b => b.key === k)!.label}
+      current={() => ovRef.current?.querySelector<HTMLElement>({ ins: '.ov-insights', news: '.ov-newsband', sec: '.ov-secure' }[k])?.offsetHeight ?? BANDS.find(b => b.key === k)!.min}
+      min={BANDS.find(b => b.key === k)!.min}
+      max={maxFor(k)}
+      onChange={(px, final) => setBand(k, px, final)}
     />
   )
 
@@ -184,7 +245,7 @@ export function OverviewView(p: Props) {
     <div
       ref={ovRef}
       className={`ov${p.chatButton ? ' ov-chat-clear' : ''}${p.isOwner ? ' ov-has-secure' : ''}`}
-      style={p.isOwner && secureNow != null ? { '--ov-secure-h': `${secureNow}px`, '--ov-top-min': `${TOP_MIN}px` } as CSSProperties : undefined}
+      style={Object.keys(rootStyle).length ? rootStyle as CSSProperties : undefined}
     >
       <div className={`ov-band ov-top${p.isAuth ? '' : ' ov-top-2'}`}>
         <Panel title="Today" count={p.ready ? (left ? `${left} left` : today_.length ? 'all done' : '') : ''} onOpen={p.onOpenTasks} className="ov-today">
@@ -256,19 +317,20 @@ export function OverviewView(p: Props) {
         </Panel>
 
         {p.isAuth && (
-          <NeedsPanel todos={p.todos} today={today} mail={mail} onOpenTasks={p.onOpenTasks} onOpenMail={p.onOpenMail} />
+          <NeedsPanel todos={p.todos} today={today} routines={routines} goals={goals} live={counts.routine} ready={p.ready} mail={mail} onOpenTasks={p.onOpenTasks} onOpenMail={p.onOpenMail} />
         )}
       </div>
 
       {p.isAuth && (
-        <div className="ov-band ov-insights">
-          <RoutinesPanel enabled={p.isAuth} today={today} live={counts.routine} onOpen={p.onOpenTasks} />
-          <GoalsPanel enabled={p.isAuth} today={today} onOpen={p.onOpenGoals} />
+        <div className={`ov-band ov-insights${heights.ins != null ? ' ov-fixed' : ''}`}>
+          <RoutinesPanel routines={routines} today={today} live={counts.routine} onOpen={p.onOpenTasks} />
+          <GoalsPanel goals={goals} today={today} onOpen={p.onOpenGoals} />
+          {splitter('ins')}
         </div>
       )}
 
       {p.isAuth && !(news.data && news.data.length === 0) && (
-        <div ref={newsRef} className="ov-band ov-newsband">
+        <div className={`ov-band ov-newsband${heights.news != null ? ' ov-fixed' : ''}`}>
           <Panel title="News" onOpen={p.onOpenNews} className="ov-news">
             {news.failed && !news.data ? <p className="ov-quiet">News is unavailable right now.</p>
               : !news.data ? <Loading rows={3} />
@@ -297,10 +359,11 @@ export function OverviewView(p: Props) {
                 </div>
               )}
           </Panel>
+          {splitter('news')}
         </div>
       )}
 
-      {p.isOwner && <OverviewSecure isAuth={p.isAuth} onOpen={p.onOpenLife} fixed={secureNow != null} splitter={splitter} />}
+      {p.isOwner && <OverviewSecure isAuth={p.isAuth} onOpen={p.onOpenLife} fixed={heights.sec != null} splitter={splitter('sec')} />}
     </div>
   )
 }
