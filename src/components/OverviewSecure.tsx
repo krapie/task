@@ -3,7 +3,7 @@ import { api } from '../lib/api'
 import { clockKst, hoursText, monthLabel, monthName, num, pct, shortDate, signedPct, signedWon, signedWonExact, won, wonShort } from '../lib/format'
 import { useStepUp } from '../lib/useStepUp'
 import type { AssetSummary, HealthSummary, TraderSummary } from '../types'
-import { LineChart, NightBars, Ring, SignedBars, SplitBar, PairBars, Spark } from './Charts'
+import { LineChart, Ring, Spark } from './Charts'
 import { Icon } from './Icons'
 import { SHAPE_ASSETS, SHAPE_HEALTH, SHAPE_TRADER } from '../lib/overviewShape'
 import { Panel } from './OverviewPanel'
@@ -57,8 +57,8 @@ export default function OverviewSecure({ isAuth, onOpen, fixed, splitter }: { is
   useEffect(() => { if (unlocked) load() }, [unlocked, load])
 
   return (
-    <div className={`ov-band ov-secure${fixed && unlocked ? ' ov-secure-fixed' : ''}${unlocked ? '' : ' ov-secure-locked'}`}>
-      {unlocked && splitter}
+    <div className={`ov-band ov-secure${fixed ? ' ov-secure-fixed' : ''}${unlocked ? '' : ' ov-secure-locked'}`}>
+      {splitter}
       <div className="ov-secure-head">
         <span className="ov-secure-title"><Icon name="lock" size={14} /> Private</span>
         <StepUpBar unlocked={unlocked} busy={busy} remaining={remaining} masked={masked} onToggleMask={() => setMasked(m => !m)} onUnlock={unlock} onLock={lock} />
@@ -74,12 +74,13 @@ export default function OverviewSecure({ isAuth, onOpen, fixed, splitter }: { is
   )
 }
 
-// What a panel shows while locked, loading or failed: its own layout drawn from made-up numbers under a blur, with the
-// reason on top, so the band keeps its shape and no real value is on the screen.
+// What a panel shows while locked: its own layout drawn from made-up numbers under a blur, with the reason on top, so
+// the band keeps its shape and no real value is on the screen. Unlocked but loading, failed or empty it is the note
+// alone: made-up numbers must not pass for stale real ones.
 function Veil({ unlocked, failed, loaded, hint, children }: { unlocked: boolean; failed: boolean; loaded: boolean; hint: string; children: ReactNode }) {
   return (
     <div className="ov-veil">
-      <div className="ov-veil-shape" aria-hidden="true">{children}</div>
+      {!unlocked && <div className="ov-veil-shape" aria-hidden="true">{children}</div>}
       <div className="ov-veil-note">
         <Icon name="lock" size={20} />
         <p>{!unlocked ? hint : failed ? 'Unavailable right now.' : !loaded ? 'Loading…' : 'No data yet.'}</p>
@@ -95,7 +96,7 @@ function HealthPanel({ unlocked, masked, s, onOpen }: PanelProps<HealthSummary |
   if (!unlocked || !h || masked) {
     return (
       <Panel title="Health" onOpen={onOpen} className="ov-health">
-        {masked && unlocked && h ? <p className="ov-masked">{MASK}</p> : <Veil unlocked={unlocked} failed={s.failed} loaded={s.loaded} hint="Steps, activity rings and last night's sleep."><HealthBody h={SHAPE_HEALTH} /></Veil>}
+        {masked && unlocked && h ? <p className="ov-masked">{MASK}</p> : <Veil unlocked={unlocked} failed={s.failed} loaded={s.loaded} hint="Last night's sleep, activity rings and steps."><HealthBody h={SHAPE_HEALTH} /></Veil>}
       </Panel>
     )
   }
@@ -109,7 +110,6 @@ function HealthPanel({ unlocked, masked, s, onOpen }: PanelProps<HealthSummary |
 function HealthBody({ h }: { h: HealthSummary }) {
   const d = h.day
   const night = h.lastNight
-  const nights = h.sleepNights ?? []
   const bed = clockKst(night?.bedtime)
   const wake = clockKst(night?.wakeTime)
   const rings = [
@@ -135,26 +135,9 @@ function HealthBody({ h }: { h: HealthSummary }) {
           ))}
         </div>
       </div>
-      {night && (
-        <div className="ov-block">
-          <div className="ov-sub">Sleep stages</div>
-          <SplitBar parts={[
-            { label: 'Deep', value: night.deepH ?? 0 }, { label: 'Core', value: night.coreH ?? 0 },
-            { label: 'REM', value: night.remH ?? 0 }, { label: 'Awake', value: night.awakeH ?? 0 },
-          ]} />
-        </div>
-      )}
-      {nights.length > 0 && (
-        <div className="ov-block ov-nights">
-          <div className="ov-sub">Last 14 nights{h.week?.sleepAvgH != null ? ` · 7-day avg ${hoursText(h.week.sleepAvgH)}` : ''}</div>
-          <NightBars nights={nights} avg={h.week?.sleepAvgH} label="Hours asleep per night" />
-        </div>
-      )}
       <ul className="ov-facts">
-        <li><span>Resting HR</span><b>{num(h.week?.restingHr, ' bpm')}</b></li>
-        <li><span>HRV</span><b>{num(h.week?.hrvMs, ' ms')}</b></li>
-        {h.vo2max && <li><span>VO₂ max</span><b>{h.vo2max.value}</b></li>}
         <li><span>Steps</span><b>{num(d?.steps)}</b></li>
+        <li><span>Resting HR</span><b>{num(h.week?.restingHr, ' bpm')}</b></li>
       </ul>
     </>
   )
@@ -189,7 +172,7 @@ function AssetsPanel({ unlocked, masked, s, onOpen }: PanelProps<AssetSummary>) 
   if (!unlocked || !a || masked) {
     return (
       <Panel title="Assets" onOpen={onOpen} className="ov-assets">
-        {masked && unlocked && a ? <p className="ov-masked">{MASK}</p> : <Veil unlocked={unlocked} failed={s.failed} loaded={s.loaded} hint="Net worth, this month's income and spending, allocation."><AssetsBody a={SHAPE_ASSETS} /></Veil>}
+        {masked && unlocked && a ? <p className="ov-masked">{MASK}</p> : <Veil unlocked={unlocked} failed={s.failed} loaded={s.loaded} hint="Net worth and this month's income and spending."><AssetsBody a={SHAPE_ASSETS} /></Veil>}
       </Panel>
     )
   }
@@ -201,31 +184,15 @@ function AssetsPanel({ unlocked, masked, s, onOpen }: PanelProps<AssetSummary>) 
 }
 
 function AssetsBody({ a }: { a: AssetSummary }) {
-  const cats = [...a.categoryBreakdown].filter(c => c.amount > 0).sort((x, y) => y.amount - x.amount)
-  const top = cats.slice(0, 4)
-  const rest = cats.slice(4).reduce((t, c) => t + c.amount, 0)
-  const parts = [...top.map(c => ({ label: c.category, value: c.amount })), ...(rest > 0 ? [{ label: 'Other', value: rest }] : [])]
   const m = a.thisMonth
   return (
     <>
       <AssetsHero a={a} />
-      <div className="ov-block">
-        <div className="ov-sub">{monthLabel(m.month)} · net {signedWon(m.netSavings)}</div>
-        <PairBars rows={[
-          { label: 'Income', value: m.income, display: wonShort(m.income) },
-          { label: 'Spent', value: m.expense, display: wonShort(m.expense) },
-        ]} />
-      </div>
-      {parts.length > 0 && (
-        <div className="ov-block">
-          <div className="ov-sub">Allocation</div>
-          <SplitBar parts={parts} />
-        </div>
-      )}
-      <ul className="ov-facts">
-        <li><span>Investments</span><b>{wonShort(a.investment.value)}</b></li>
-        <li><span>P&amp;L</span><b>{signedWon(a.investment.pnl)}</b></li>
-        {a.creditScore != null && <li><span>Credit</span><b>{a.creditScore}</b></li>}
+      <ul className="ov-facts ov-facts-line">
+        <li><span>Income · {monthLabel(m.month)}</span><b>{wonShort(m.income)}</b></li>
+        <li><span>Spent</span><b>{wonShort(m.expense)}</b></li>
+        <li><span>Net</span><b>{signedWon(m.netSavings)}</b></li>
+        <li><span>Investment P&amp;L</span><b>{signedWon(a.investment.pnl)}</b></li>
       </ul>
     </>
   )
@@ -236,7 +203,7 @@ function TraderPanel({ unlocked, masked, s, onOpen }: PanelProps<TraderSummary>)
   if (!unlocked || !t || masked) {
     return (
       <Panel title="Trader" onOpen={onOpen} className="ov-trader">
-        {masked && unlocked && t ? <p className="ov-masked">{MASK}</p> : <Veil unlocked={unlocked} failed={s.failed} loaded={s.loaded} hint="Portfolio value, weekly buys, day trade, the ETF mix."><TraderBody t={SHAPE_TRADER} /></Veil>}
+        {masked && unlocked && t ? <p className="ov-masked">{MASK}</p> : <Veil unlocked={unlocked} failed={s.failed} loaded={s.loaded} hint="Portfolio value, weekly buys and the day trade."><TraderBody t={SHAPE_TRADER} /></Veil>}
       </Panel>
     )
   }
@@ -248,21 +215,14 @@ function TraderPanel({ unlocked, masked, s, onOpen }: PanelProps<TraderSummary>)
 }
 
 // Like the Assets hero: the account value on the left, its line on the right as tall as the numbers (dashed: the starting
-// value). Under it the two results with bars (weekly buys: return per week; day trade: net per day), then the ETF mix
-// with names and the facts on one line.
+// value). Under it the two results as numbers (weekly buys: return per week; day trade: net), then the facts on one line.
+// The bar charts and the ETF mix are in the Trader tab.
 function TraderBody({ t }: { t: TraderSummary }) {
-  const [weekAt, setWeekAt] = useState<number | null>(null)
-  const [dayAt, setDayAt] = useState<number | null>(null)
   const hist = t.trader.history ?? []
   const series = hist.map(h => h[1])
   const start = series[0]
   const change = series.length > 1 && start > 0 ? series[series.length - 1] - start : null // no percentage from a zero start
-  const weeks = [...t.buys.rows].reverse()
-  const w = weekAt != null ? weeks[weekAt] : undefined // the data can shrink under a stale index
-  const days = (t.daytrade?.days ?? []).slice(-14)
-  const d = dayAt != null ? days[dayAt] : undefined
-  const etfs = [...t.etfs].sort((a, b) => b.share - a.share)
-  const parts = etfs.map(e => ({ label: e.name.replace(/^KODEX\s*/, ''), value: e.share }))
+  const days = t.daytrade?.days ?? []
   const last = t.buys.rows[0]
   return (
     <>
@@ -278,32 +238,22 @@ function TraderBody({ t }: { t: TraderSummary }) {
           </div>
         )}
       </div>
-      {(weeks.length > 0 || days.length > 0) && (
+      {(t.buys.rows.length > 0 || days.length > 0) && (
         <div className="ov-block ov-results">
-          {weeks.length > 0 && (
+          {t.buys.rows.length > 0 && (
             <div className="ov-result">
               <span className="ov-sub">Weekly buys</span>
               <b className="ov-big">{signedPct(t.buys.ret)}</b>
-              <span className="ov-sub-inline">{w ? `${w.period.replace(/^\d{4}-/, '')} · ${signedPct(w.ret)}` : `${t.buys.n} ${t.buys.n === 1 ? 'buy' : 'buys'} so far`}</span>
-              <SignedBars values={weeks.map(b => b.ret)} onActive={setWeekAt} label="Return of each weekly buy" className="ov-sbars" />
-              <div className="ov-chart-cap"><span>return per week · up: gain</span></div>
+              <span className="ov-sub-inline">{t.buys.n} {t.buys.n === 1 ? 'buy' : 'buys'} so far</span>
             </div>
           )}
           {days.length > 0 && (
             <div className="ov-result">
               <span className="ov-sub">Day trade · est. net</span>
               <b className="ov-big">{signedWonExact(t.trader.daytrade_net)}</b>
-              <span className="ov-sub-inline">{d ? `${shortDate(d.date)} · ${signedWonExact(d.net)}` : `since ${shortDate((t.daytrade?.days ?? [])[0].date)}`}</span>
-              <SignedBars values={days.map(x => x.net)} onActive={setDayAt} label="Estimated day-trade result of each day" className="ov-sbars" />
-              <div className="ov-chart-cap"><span>per day, last {days.length} · up: gain</span></div>
+              <span className="ov-sub-inline">since {shortDate(days[0].date)}</span>
             </div>
           )}
-        </div>
-      )}
-      {parts.length > 0 && (
-        <div className="ov-block">
-          <div className="ov-chart-cap"><span>ETF mix · share of the ETFs held</span><span>cash not counted</span></div>
-          <SplitBar parts={parts} />
         </div>
       )}
       <ul className="ov-facts ov-facts-line">

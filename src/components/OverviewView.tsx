@@ -163,8 +163,6 @@ export function OverviewView(p: Props) {
   const ovRef = useRef<HTMLDivElement>(null)
   const [boxH, setBoxH] = useState(0)
   const [hs, setHs] = useState<Heights>({ news: 0, sec: 0 })
-  // A locked private band is a short preview whatever height was stored for it, so it does not count as sized by hand.
-  const [secLocked, setSecLocked] = useState(true)
   const [stored, setStored] = useState<Stored>(() => ({ news: readH(BANDS[0].storage), sec: readH(BANDS[1].storage) }))
   useLayoutEffect(() => {
     const el = ovRef.current
@@ -173,7 +171,6 @@ export function OverviewView(p: Props) {
     const measure = () => {
       setBoxH(el.clientHeight)
       const next = { news: band('news')?.offsetHeight ?? 0, sec: band('sec')?.offsetHeight ?? 0 }
-      setSecLocked(band('sec')?.classList.contains('ov-secure-locked') ?? true)
       setHs(prev => (prev.news === next.news && prev.sec === next.sec ? prev : next))
     }
     measure()
@@ -183,7 +180,7 @@ export function OverviewView(p: Props) {
     return () => ro.disconnect()
   }, [news.data, news.failed, p.isAuth, p.isOwner])
 
-  const sized = (k: BandKey) => stored[k] != null && hs[k] > 0 && !(k === 'sec' && secLocked)
+  const sized = (k: BandKey) => stored[k] != null && hs[k] > 0
   const anyFixed = BANDS.some(b => sized(b.key))
   const floor = anyFixed ? TOP_FLOOR : TOP_MIN
   // A stored height is kept inside what the window holds now: the day band's floor, and the other bands as they are.
