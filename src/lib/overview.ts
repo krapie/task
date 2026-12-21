@@ -1,4 +1,4 @@
-import type { Addition, CalendarEvent, GoalPeriod, RoutineDay, Slot, Template, TodoItem } from '../types'
+import type { Addition, CalendarEvent, Slot, Template, TodoItem } from '../types'
 import { addDays, diffDays, expandForDate, expandForView } from './recurrence'
 import { formatDate } from './slots'
 
@@ -156,68 +156,4 @@ export function overdueTodos(todos: TodoItem[], today: string): { id: string; te
     .filter(t => !t.completed && t.due_date && t.due_date < today)
     .sort((a, b) => (a.due_date as string).localeCompare(b.due_date as string))
     .map(t => ({ id: t.id, text: t.text, late: diffDays(t.due_date as string, today) }))
-}
-
-// ── Routine heatmap ────────────────────────────────────────────────────────
-
-const mondayOf = (date: string): string => {
-  const [y, m, d] = date.split('-').map(Number)
-  return addDays(date, -((new Date(y, m - 1, d).getDay() + 6) % 7))
-}
-
-// The first date the heatmap needs: the Monday of the week `weeks - 1` weeks back.
-export const heatStart = (today: string, weeks = 4): string => addDays(mondayOf(today), -7 * (weeks - 1))
-
-export interface HeatCell { date: string; level: 0 | 1 | 2 | 3 | 4 | 'future'; done: number; total: number; today: boolean }
-
-// Rows are weeks (Monday first), seven cells each. Level: 0 = nothing planned or a day off, 1 = planned and none
-// done, 2 = under half, 3 = at least half, 4 = all done. Today's cell uses `live` (the ticks made on this screen)
-// when given, because the fetched history lags behind them.
-export function heatWeeks(days: RoutineDay[], today: string, weeks = 4, live?: { done: number; total: number }): HeatCell[][] {
-  const byDate = new Map(days.map(d => [d.date, d]))
-  const start = heatStart(today, weeks)
-  return Array.from({ length: weeks }, (_, w) => Array.from({ length: 7 }, (_, i) => {
-    const date = addDays(start, w * 7 + i)
-    if (date > today) return { date, level: 'future' as const, done: 0, total: 0, today: false }
-    const d = byDate.get(date)
-    const done = date === today && live ? live.done : (d?.done ?? 0)
-    const total = date === today && live ? live.total : (d?.off ? 0 : (d?.total ?? 0))
-    const level = total === 0 ? 0 : done === 0 ? 1 : done >= total ? 4 : done / total >= 0.5 ? 3 : 2
-    return { date, level: level as HeatCell['level'], done, total, today: date === today }
-  }))
-}
-
-// Share of routines done over the cells that had routines, as a whole percent (null without any).
-export function heatPercent(cells: HeatCell[]): number | null {
-  const planned = cells.filter(c => c.level !== 'future' && c.total > 0)
-  const total = planned.reduce((n, c) => n + c.total, 0)
-  return total ? Math.round((planned.reduce((n, c) => n + c.done, 0) / total) * 100) : null
-}
-
-// ── Goals ──────────────────────────────────────────────────────────────────
-
-export interface GoalBar { id: string; label: string; done: number; total: number; categories: { id: string; name: string; done: number; total: number }[] }
-
-// The year's and the current half's goals, with progress per category. Crossed-out items are dropped; a period
-// without any item is left out (an empty bar says nothing).
-export function goalProgress(periods: GoalPeriod[], today: string): GoalBar[] {
-  const year = Number(today.slice(0, 4))
-  const half = Number(today.slice(5, 7)) <= 6 ? 1 : 2
-  const current = periods.filter(p => (p.kind === 'year' && p.year === year) || (p.kind === 'half' && p.year === year && p.half === half))
-  return current
-    .sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'year' ? -1 : 1))
-    .map(p => {
-      const categories = [...p.categories].sort((a, b) => a.position - b.position).map(c => {
-        const items = c.items.filter(i => !i.crossed_out)
-        return { id: c.id, name: c.name, done: items.filter(i => i.completed).length, total: items.length }
-      }).filter(c => c.total > 0)
-      return {
-        id: p.id,
-        label: p.kind === 'year' ? `${p.year}` : `${p.year} · H${p.half}`,
-        done: categories.reduce((n, c) => n + c.done, 0),
-        total: categories.reduce((n, c) => n + c.total, 0),
-        categories,
-      }
-    })
-    .filter(b => b.total > 0)
 }

@@ -4142,12 +4142,13 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, [tabindex]
 .ov-secure-head { display: flex; align-items: center; justify-content: space-between; gap: var(--kp-space-3); padding: 6px 22px; border-bottom: 1px solid var(--kp-border); flex-shrink: 0; }
 .ov-secure-title { display: inline-flex; align-items: center; gap: 6px; font-size: var(--kp-text-2xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--kp-fg-3); }
 .ov-secure-head .assets-topbar { flex: 1; justify-content: flex-end; gap: var(--kp-space-4); }
-.ov-secure-locked .ov-secure-head { border-bottom: none; }
 .ov-secure-error { margin: 0; padding: 6px 22px; font-size: var(--kp-text-xs); color: var(--kp-fg-2); background: var(--kp-bg-muted); }
 .ov-secure-grid { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .ov-secure .ov-panel { overflow-y: auto; }
-.ov-locked { flex: 1; min-height: 120px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: var(--kp-space-2); color: var(--kp-fg-4); }
-.ov-locked p { margin: 0; max-width: 28ch; font-size: var(--kp-text-xs); line-height: 1.5; color: var(--kp-fg-3); }
+.ov-veil { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.ov-veil-shape { flex: 1; min-height: 0; display: flex; flex-direction: column; filter: blur(7px); opacity: 0.45; pointer-events: none; user-select: none; }
+.ov-veil-note { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--kp-space-2); color: var(--kp-fg-3); text-align: center; }
+.ov-veil-note p { margin: 0; max-width: 28ch; font-size: var(--kp-text-xs); line-height: 1.5; }
 .ov-masked { margin: 0; flex: 1; display: flex; align-items: center; font-family: var(--kp-font-mono); font-size: 22px; letter-spacing: 0.1em; color: var(--kp-fg-4); }
 .ov-hero { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--kp-space-3); padding-bottom: var(--kp-space-3); flex-shrink: 0; }
 .ov-big { display: block; font-size: 26px; font-weight: 600; letter-spacing: -0.03em; line-height: 1.1; color: var(--kp-fg); }
@@ -4277,9 +4278,7 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, [tabindex]
   .ov-has-secure .ov-top { flex: 1 1 auto; }
   /* News is a full-width band of its own: one column per category, as tall as its stories. */
   .ov-newsband { flex: 0 0 auto; position: relative; border-top: 1px solid var(--kp-border); }
-  /* The owner dragged the line above a band (Insights, News): it keeps that height and its panels scroll inside. */
-  .ov-insights.ov-fixed { flex: 0 0 var(--ov-ins-h); min-height: 0; grid-template-rows: minmax(0, 1fr); }
-  .ov-insights.ov-fixed > .ov-panel { overflow-y: auto; }
+  /* The owner dragged the line above a band (News): it keeps that height and its panels scroll inside. */
   .ov-newsband.ov-fixed { flex: 0 0 var(--ov-news-h); min-height: 0; }
   .ov-newsband.ov-fixed > .ov-panel { flex: 1 1 auto; overflow-y: auto; }
   .ov-news { border-bottom: none; padding-top: var(--kp-space-3); padding-bottom: var(--kp-space-2); }
@@ -4294,46 +4293,17 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, [tabindex]
   .splitter-h:hover::after, .splitter-h:focus-visible::after, .splitter-dragging::after { background: var(--kp-border-strong); }
   .splitter-h:focus-visible { outline: none; }
   .ov-secure-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  /* Locked, the panels are only a blurred preview: a part of their height, so the day band keeps its room. */
+  .ov-secure-locked .ov-secure-grid { max-height: 250px; }
   .ov-secure-grid > .ov-panel { border-bottom: none; border-left: 1px solid var(--kp-border); }
   .ov-secure-grid > .ov-panel:first-child { border-left: none; }
   /* The chat button floats over the last panel's bottom right corner: the lower blocks of that panel (result bars, ETF mix, facts row) keep clear of it, the panel's bottom stays level with the others. */
   .ov-chat-clear .ov-secure-grid > .ov-panel:last-child :is(.ov-results, .ov-results ~ .ov-block, .ov-facts) { padding-right: 52px; }
 }
-/* The Overview's panels about the owner's own data: needs you, routines, goals. */
+/* The Overview's Needs you panel. */
 .ov-need-row { width: 100%; background: none; border: none; border-bottom: 1px solid var(--kp-border); text-align: left; cursor: pointer; font: inherit; color: inherit; justify-content: space-between; }
 .ov-more { padding: 6px 0; background: none; border: none; font-family: var(--kp-font-mono); font-size: var(--kp-text-2xs); color: var(--kp-fg-3); cursor: pointer; }
 .ov-more:hover { color: var(--kp-fg); }
-.ov-heatbox { display: flex; align-items: flex-start; gap: var(--kp-space-5); }
-.ov-heat { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 3px; max-width: 260px; }
-.ov-heat-stats { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--kp-space-3); padding-top: 16px; }
-.ov-heat-stats li { display: flex; flex-direction: column; gap: 1px; font-size: var(--kp-text-2xs); color: var(--kp-fg-3); }
-.ov-heat-stats b { font-family: var(--kp-font-mono); font-size: var(--kp-text-sm); font-weight: 500; color: var(--kp-fg); }
-.ov-heat-row { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
-.ov-heat-head span { text-align: center; font-family: var(--kp-font-mono); font-size: 10px; color: var(--kp-fg-3); }
-.ov-heat-cell { height: 14px; box-sizing: border-box; border-radius: 3px; border: 1px solid var(--kp-border); }
-.ov-heat-l1 { background: color-mix(in srgb, var(--kp-fg) 12%, transparent); border-color: transparent; }
-.ov-heat-l2 { background: color-mix(in srgb, var(--kp-fg) 32%, transparent); border-color: transparent; }
-.ov-heat-l3 { background: color-mix(in srgb, var(--kp-fg) 60%, transparent); border-color: transparent; }
-.ov-heat-l4 { background: var(--kp-fg); border-color: transparent; }
-.ov-heat-lfuture { border-style: dashed; opacity: 0.45; }
-.ov-heat-today { outline: 1.5px solid var(--kp-fg); outline-offset: 1px; }
-.ov-bar { flex: 1; min-width: 40px; height: 6px; display: block; border-radius: 3px; background: var(--kp-border); overflow: hidden; }
-.ov-bar > span { display: block; height: 100%; background: var(--kp-fg); }
-.ov-bar-thin { height: 4px; }
-.ov-goalperiod + .ov-goalperiod { margin-top: var(--kp-space-4); }
-.ov-goalhead { display: flex; align-items: center; gap: var(--kp-space-3); margin-bottom: var(--kp-space-2); }
-.ov-goallabel { min-width: 64px; font-size: var(--kp-text-xs); font-weight: 600; color: var(--kp-fg); }
-.ov-goalcats { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px 22px; }
-.ov-goalcats li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 3px 8px; }
-.ov-goalcats .ov-bar { grid-column: 1 / -1; }
-.ov-goalname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--kp-text-xs); color: var(--kp-fg-2); }
-@media (min-width: 900px) {
-  /* Routines take the first column and Goals the other two, so the hairline between the first two columns still lines up. */
-  .ov-insights { flex: 0 0 auto; position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--kp-border); }
-  .ov-insights > .ov-panel { border-bottom: none; border-left: 1px solid var(--kp-border); }
-  .ov-insights > .ov-panel:first-child { border-left: none; }
-  .ov-goals { grid-column: span 2; }
-}
 @media (max-width: 899px) {
   /* What needs the owner comes first on a phone. */
   .ov-top .ov-needs { order: -1; }
@@ -4355,12 +4325,14 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, [tabindex]
   /* The stacked page is long: a phone lists five events and four mails; the panel title opens the whole tab. */
   .ov-events .ov-list > li:nth-child(n + 6) { display: none; }
   .ov-secure-grid > .ov-panel:last-child { border-bottom: none; }
+  /* A locked panel on a phone is a short row (the blurred shape would make the stacked page very long). */
+  .ov-veil-shape { display: none; }
+  .ov-veil-note { position: static; flex-direction: row; justify-content: flex-start; gap: var(--kp-space-3); padding: var(--kp-space-1) 0; text-align: left; }
+  .ov-veil-note p { max-width: none; }
   /* The private band on a phone: the unlock row on one line, locked panels as short rows. */
   .ov-secure-head { flex-wrap: wrap; row-gap: 4px; }
   .ov-secure-head .assets-topbar { flex: 1 1 100%; justify-content: space-between; }
   .ov-secure-head .assets-topbar button, .ov-secure-head .assets-status-chip { white-space: nowrap; }
-  .ov-locked { min-height: 0; flex-direction: row; align-items: center; justify-content: flex-start; gap: var(--kp-space-3); padding: var(--kp-space-1) 0; }
-  .ov-locked p { max-width: none; }
   .tr-row { grid-template-columns: minmax(0, 2fr) minmax(64px, 1fr) minmax(56px, 1fr); }
   .tr-row > :nth-child(4), .tr-row > :nth-child(5) { display: none; }
   .tr-row-buys { grid-template-columns: minmax(0, 2fr) repeat(2, minmax(60px, 1fr)); }

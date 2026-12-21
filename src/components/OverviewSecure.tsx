@@ -5,6 +5,7 @@ import { useStepUp } from '../lib/useStepUp'
 import type { AssetSummary, HealthSummary, TraderSummary } from '../types'
 import { LineChart, NightBars, Ring, SignedBars, SplitBar, PairBars, Spark } from './Charts'
 import { Icon } from './Icons'
+import { SHAPE_ASSETS, SHAPE_HEALTH, SHAPE_TRADER } from '../lib/overviewShape'
 import { Panel } from './OverviewPanel'
 import StepUpBar from './StepUpBar'
 
@@ -63,22 +64,26 @@ export default function OverviewSecure({ isAuth, onOpen, fixed, splitter }: { is
         <StepUpBar unlocked={unlocked} busy={busy} remaining={remaining} masked={masked} onToggleMask={() => setMasked(m => !m)} onUnlock={unlock} onLock={lock} />
       </div>
       {error && <p className="ov-secure-error">{error}</p>}
-      {/* Locked, the three panels would only be lock icons: the band shrinks to its header row until the passkey opens it. */}
-      {unlocked && <div className="ov-secure-grid">
+      {/* Locked, the panels keep their full shape under a blur (made-up numbers), so the Overview reads as full. */}
+      <div className="ov-secure-grid">
         <HealthPanel unlocked={unlocked} masked={masked} s={health} onOpen={() => onOpen('health')} />
         <AssetsPanel unlocked={unlocked} masked={masked} s={assets} onOpen={() => onOpen('assets')} />
         <TraderPanel unlocked={unlocked} masked={masked} s={trader} onOpen={() => onOpen('trader')} />
-      </div>}
+      </div>
     </div>
   )
 }
 
-// What a panel shows while locked, loading or failed, so the band keeps its shape.
-function Placeholder({ unlocked, failed, loaded, hint }: { unlocked: boolean; failed: boolean; loaded: boolean; hint: string }) {
+// What a panel shows while locked, loading or failed: its own layout drawn from made-up numbers under a blur, with the
+// reason on top, so the band keeps its shape and no real value is on the screen.
+function Veil({ unlocked, failed, loaded, hint, children }: { unlocked: boolean; failed: boolean; loaded: boolean; hint: string; children: ReactNode }) {
   return (
-    <div className="ov-locked">
-      <Icon name="lock" size={20} />
-      <p>{!unlocked ? hint : failed ? 'Unavailable right now.' : !loaded ? 'Loading…' : 'No data yet.'}</p>
+    <div className="ov-veil">
+      <div className="ov-veil-shape" aria-hidden="true">{children}</div>
+      <div className="ov-veil-note">
+        <Icon name="lock" size={20} />
+        <p>{!unlocked ? hint : failed ? 'Unavailable right now.' : !loaded ? 'Loading…' : 'No data yet.'}</p>
+      </div>
     </div>
   )
 }
@@ -90,10 +95,18 @@ function HealthPanel({ unlocked, masked, s, onOpen }: PanelProps<HealthSummary |
   if (!unlocked || !h || masked) {
     return (
       <Panel title="Health" onOpen={onOpen} className="ov-health">
-        {masked && unlocked && h ? <p className="ov-masked">{MASK}</p> : <Placeholder unlocked={unlocked} failed={s.failed} loaded={s.loaded} hint="Steps, activity rings and last night's sleep." />}
+        {masked && unlocked && h ? <p className="ov-masked">{MASK}</p> : <Veil unlocked={unlocked} failed={s.failed} loaded={s.loaded} hint="Steps, activity rings and last night's sleep."><HealthBody h={SHAPE_HEALTH} /></Veil>}
       </Panel>
     )
   }
+  return (
+    <Panel title="Health" count={h.asOf ? shortDate(h.asOf.slice(0, 10)) : ''} onOpen={onOpen} className="ov-health">
+      <HealthBody h={h} />
+    </Panel>
+  )
+}
+
+function HealthBody({ h }: { h: HealthSummary }) {
   const d = h.day
   const night = h.lastNight
   const nights = h.sleepNights ?? []
@@ -105,7 +118,7 @@ function HealthPanel({ unlocked, masked, s, onOpen }: PanelProps<HealthSummary |
     { label: 'Stand', value: d?.standHours, goal: d?.standGoal },
   ]
   return (
-    <Panel title="Health" count={h.asOf ? shortDate(h.asOf.slice(0, 10)) : ''} onOpen={onOpen} className="ov-health">
+    <>
       <div className="ov-hero">
         <div>
           <b className="ov-big">{hoursText(night?.asleepH)}</b>
@@ -143,7 +156,7 @@ function HealthPanel({ unlocked, masked, s, onOpen }: PanelProps<HealthSummary |
         {h.vo2max && <li><span>VO₂ max</span><b>{h.vo2max.value}</b></li>}
         <li><span>Steps</span><b>{num(d?.steps)}</b></li>
       </ul>
-    </Panel>
+    </>
   )
 }
 
@@ -176,17 +189,25 @@ function AssetsPanel({ unlocked, masked, s, onOpen }: PanelProps<AssetSummary>) 
   if (!unlocked || !a || masked) {
     return (
       <Panel title="Assets" onOpen={onOpen} className="ov-assets">
-        {masked && unlocked && a ? <p className="ov-masked">{MASK}</p> : <Placeholder unlocked={unlocked} failed={s.failed} loaded={s.loaded} hint="Net worth, this month's income and spending, allocation." />}
+        {masked && unlocked && a ? <p className="ov-masked">{MASK}</p> : <Veil unlocked={unlocked} failed={s.failed} loaded={s.loaded} hint="Net worth, this month's income and spending, allocation."><AssetsBody a={SHAPE_ASSETS} /></Veil>}
       </Panel>
     )
   }
+  return (
+    <Panel title="Assets" onOpen={onOpen} className="ov-assets">
+      <AssetsBody a={a} />
+    </Panel>
+  )
+}
+
+function AssetsBody({ a }: { a: AssetSummary }) {
   const cats = [...a.categoryBreakdown].filter(c => c.amount > 0).sort((x, y) => y.amount - x.amount)
   const top = cats.slice(0, 4)
   const rest = cats.slice(4).reduce((t, c) => t + c.amount, 0)
   const parts = [...top.map(c => ({ label: c.category, value: c.amount })), ...(rest > 0 ? [{ label: 'Other', value: rest }] : [])]
   const m = a.thisMonth
   return (
-    <Panel title="Assets" onOpen={onOpen} className="ov-assets">
+    <>
       <AssetsHero a={a} />
       <div className="ov-block">
         <div className="ov-sub">{monthLabel(m.month)} · net {signedWon(m.netSavings)}</div>
@@ -206,7 +227,7 @@ function AssetsPanel({ unlocked, masked, s, onOpen }: PanelProps<AssetSummary>) 
         <li><span>P&amp;L</span><b>{signedWon(a.investment.pnl)}</b></li>
         {a.creditScore != null && <li><span>Credit</span><b>{a.creditScore}</b></li>}
       </ul>
-    </Panel>
+    </>
   )
 }
 
@@ -215,7 +236,7 @@ function TraderPanel({ unlocked, masked, s, onOpen }: PanelProps<TraderSummary>)
   if (!unlocked || !t || masked) {
     return (
       <Panel title="Trader" onOpen={onOpen} className="ov-trader">
-        {masked && unlocked && t ? <p className="ov-masked">{MASK}</p> : <Placeholder unlocked={unlocked} failed={s.failed} loaded={s.loaded} hint="Portfolio value, weekly buys, day trade, the ETF mix." />}
+        {masked && unlocked && t ? <p className="ov-masked">{MASK}</p> : <Veil unlocked={unlocked} failed={s.failed} loaded={s.loaded} hint="Portfolio value, weekly buys, day trade, the ETF mix."><TraderBody t={SHAPE_TRADER} /></Veil>}
       </Panel>
     )
   }

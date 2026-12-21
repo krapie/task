@@ -1,6 +1,6 @@
 import { trackInflight } from './inflight'
 import { keepsOpenAway, lapsed, readMarker, writeMarker } from './stepUpMarker'
-import type { AssistantApproval, AssistantConversation, BrowserSite, BrowserSiteInput, ReservationInput, ReservationJob, ReservationWatch, WatchInput, BrowserStreamEvent, AssistantChoice, AssistantEvent, AssistantFolder, AssistantProfile, BrowserInput, BrowserSession, BrowserState, Note, NoteSummary, AssistantSummary, Template, Addition, Settings, ExportData, DailyData, Slot, CalendarEvent, EventInput, MailAccount, MailItem, MailThread, MailCategory, MailUnreadCounts, MailSenderRule, MailSyncStatus, NewsItem, NewsCategory, NewsSource, RoutineHistory, TodoItem, GoalPeriod, GoalCategory, GoalItem, AssetSummary, FinanceStatus, FinanceNotifySettings, HealthSummary, HealthReport, PushDevice, TraderSummary } from '../types'
+import type { AssistantApproval, AssistantConversation, BrowserSite, BrowserSiteInput, ReservationInput, ReservationJob, ReservationWatch, WatchInput, BrowserStreamEvent, AssistantChoice, AssistantEvent, AssistantFolder, AssistantProfile, BrowserInput, BrowserSession, BrowserState, Note, NoteSummary, AssistantSummary, Template, Addition, Settings, ExportData, DailyData, Slot, CalendarEvent, EventInput, MailAccount, MailItem, MailThread, MailCategory, MailUnreadCounts, MailSenderRule, MailSyncStatus, NewsItem, NewsCategory, NewsSource, TodoItem, GoalPeriod, GoalCategory, GoalItem, AssetSummary, FinanceStatus, FinanceNotifySettings, HealthSummary, HealthReport, PushDevice, TraderSummary } from '../types'
 
 // Sign-in is on auth.kevinprk.com. Its session cookie (host-only on auth,
 // same-site with task) is exchanged for a 15-minute access token that lives
@@ -433,9 +433,6 @@ export const api = {
     update: (id: string, data: Partial<Pick<TodoItem, 'text' | 'completed' | 'due_date'>>) =>
       req<TodoItem>('PATCH', `/todos/${id}`, data),
     remove: (id: string) => req<void>('DELETE', `/todos/${id}`),
-  },
-  overview: {
-    routines: (from: string, to: string) => req<RoutineHistory>('GET', `/overview/routines?from=${from}&to=${to}`),
   },
   news: {
     /** perSource caps each publisher before the merge, so a short list is not filled by one busy source. */

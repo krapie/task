@@ -12,9 +12,7 @@ const initialQuery = new URLSearchParams(location.search)
 const q = () => initialQuery
 const empty = () => q().get('scenario') === 'empty'
 // ?scenario=inboxzero: everything else as usual, but no unread mail (the Overview shows News in the Inbox slot)
-// ?scenario=allclear: no unread mail and no overdue todo either (the Overview shows the analysis in place of Needs you)
-const allClear = () => q().get('scenario') === 'allclear'
-const inboxZero = () => q().get('scenario') === 'inboxzero' || allClear()
+const inboxZero = () => q().get('scenario') === 'inboxzero'
 const latency = () => Number(q().get('latency')) || 120
 
 const ok = async <T>(body: T, status = 200) => {
@@ -453,7 +451,7 @@ export const handlers: HttpHandler[] = [
     return ok(db.settings)
   }),
 
-  http.get('/api/todos', async () => ok(list(allClear() ? db.todos.filter((t) => !t.due_date || t.due_date >= new Date().toLocaleDateString('sv')) : db.todos))),
+  http.get('/api/todos', async () => ok(list(db.todos))),
   http.post('/api/todos', async ({ request }) => {
     const b = (await request.json()) as { text: string; due_date?: string }
     const t = { id: `td-${uid()}`, text: b.text, completed: false, due_date: b.due_date ?? null, created_at: new Date().toISOString() }
@@ -523,19 +521,6 @@ export const handlers: HttpHandler[] = [
   }),
 
   http.get('/api/news/flagged', async () => ok(list(db.news.filter((n) => n.flagged)))),
-  // Routine history for the Overview heatmap: a deterministic pattern, so a screenshot looks the same every run.
-  http.get('/api/overview/routines', async ({ request }) => {
-    const q = new URL(request.url).searchParams
-    const from = q.get('from') ?? '', to = q.get('to') ?? ''
-    const days: { date: string; done: number; total: number; off: boolean }[] = []
-    for (let d = new Date(`${from}T00:00:00Z`), i = 0; d <= new Date(`${to}T00:00:00Z`); d = new Date(d.getTime() + 86_400_000), i++) {
-      const dow = d.getUTCDay()
-      const total = dow === 0 || dow === 6 ? 2 : 4
-      const off = i === 9 || i === 10
-      days.push({ date: d.toISOString().slice(0, 10), total: off ? 0 : total, done: off ? 0 : (i * 7) % 5 === 0 ? 0 : (i * 3) % 4 === 0 ? Math.ceil(total / 2) : total, off })
-    }
-    return ok({ days, streak: 5 })
-  }),
   http.get('/api/news/sources', async () => ok({ categories: db.newsCategories, sources: db.newsSources })),
   http.get('/api/news', async ({ request }) => {
     const q = new URL(request.url).searchParams
