@@ -548,6 +548,11 @@ export const api = {
     update: (id: string, patch: { title?: string; folder?: AssistantFolder; profile?: AssistantProfile }) => assetReq<void>('PATCH', `/assistant/conversations/${id}`, patch),
     // Every question that waits for the owner, oldest first (an older operator answers with one).
     approvals: () => assetReq<{ approval: AssistantApproval | null; approvals?: AssistantApproval[] }>('GET', '/assistant/approval').then(r => r.approvals ?? (r.approval ? [r.approval] : [])),
+    // For the voice client (@krapie/mic-client): the step-up token, like every other Assistant call.
+    voiceHeaders: (): Record<string, string> => {
+      if (!hasAssetToken()) throw new Error('ASSET_SESSION_EXPIRED')
+      return { Authorization: `Bearer ${_assetToken}` }
+    },
     decide: (id: string, decision: 'approve' | 'deny') => assetReq<{ ok: boolean }>('POST', '/assistant/approval', { id, decision }),
     // `session`: the browser tab a call is about (a chat, a reservation run, a coding agent).
     browserSessions: () => assetReq<{ sessions: BrowserSession[]; locked_seconds: number }>('GET', '/assistant/browser/sessions'),

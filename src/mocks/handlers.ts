@@ -598,6 +598,12 @@ export const handlers: HttpHandler[] = [
   }),
   http.post('/api/assistant/chat', assistantChat),
   http.post('/api/assistant/chat/stop', async () => ok({ stopped: true })),
+  // Voice: every sentence "heard" is the same one. ?scenario=novoice: the mic service is down.
+  http.post('/api/assistant/mic/:kind', async ({ params }) => {
+    if (q().get('scenario') === 'novoice') return ok({ error: 'Voice is unavailable right now' }, 503)
+    if (params.kind === 'session') return ok({ protocol: 1, session: 'mock', auto_send_s: 3, wake_required: false, wake: [] })
+    return ok({ actions: params.kind === 'utterance' ? [{ kind: 'type', text: 'Any unread mail that needs a reply? ' }] : [], send_in_s: null, auto_send_s: 3 })
+  }),
   http.get('/api/assistant/reservations', async () => ok({ reservations })),
   http.post('/api/assistant/reservations', async ({ request }) => {
     const b = (await request.json()) as { shop_name: string; shop_url: string; party: number; slots: string[]; open_time: string; date?: string; mode?: 'live' | 'dry_run'; max_amount_krw?: number; product?: string }

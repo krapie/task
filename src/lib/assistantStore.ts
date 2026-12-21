@@ -50,6 +50,8 @@ let state: AssistantState = EMPTY
 interface Stream { view: number; conversationId: string | null; draft?: string; turnId: string | null; controller: AbortController }
 const streams = new Set<Stream>()
 let view = 0
+// Changes when another chat is opened or a new one started, not when a new chat gets its id.
+export const chatView = () => view
 const attached = () => [...streams].find(s => s.view === view) ?? null
 const liveOf = () => { const s = attached(); return s ? { conversationId: s.conversationId, turnId: s.turnId } : null }
 let poll: ReturnType<typeof setInterval> | null = null
@@ -221,7 +223,8 @@ export function ask(question: string) {
   question = question.trim()
   if (!question) return
   const submitted = state.submitted + 1
-  if (state.live || isRemoteStreaming(state) || queuedFor(state).some(q => !q.held)) {
+  // (Also while the chat loads: only voice can ask then, and the loaded turns would replace the new one.)
+  if (state.live || state.loading || isRemoteStreaming(state) || queuedFor(state).some(q => !q.held)) {
     set({ submitted, queue: [...state.queue, { id: `q-${++queued}`, chat: chatKey(state.chat), question, held: false }] })
     return
   }

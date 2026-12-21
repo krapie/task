@@ -7,6 +7,7 @@ import { load as loadHtml } from 'cheerio'
 import { createRemoteJWKSet, jwtVerify } from 'jose'
 import { getOrCreateRetro } from './retro.js'
 import { TranslateError, translateTexts } from './translate.js'
+import { MAX_AUDIO_BYTES, UNAVAILABLE, VoiceError, auditName, forwardVoice } from './voice.js'
 import { startMetricsServer, telemetry, withSpan } from './telemetry.js'
 import { poolOptions, warmPool } from './pool.js'
 import { noteAccess, NOTE_EDIT_AUDIT_WINDOW_MINUTES } from './notes-access.js'
@@ -35,6 +36,9 @@ const INTERNAL_API_KEY = process.env.INTERNAL_API_KEY || ''
 const OPERATOR_URL = (process.env.OPERATOR_URL || 'http://operator-svc.ops.svc').replace(/\/$/, '')
 const PERSONAL_TOKEN = process.env.PERSONAL_TOKEN || ''
 const INTERNAL_PUSH_TOKEN = process.env.INTERNAL_PUSH_TOKEN || ''
+// Voice for the Assistant tab: a `mic serve` service in the cluster (server/voice.js).
+const MIC_URL = (process.env.MIC_URL || '').replace(/\/$/, '')
+const MIC_TOKEN = process.env.MIC_TOKEN || ''
 const VAPID_PUBLIC_KEY = process.env.VAPID_PUBLIC_KEY || ''
 const VAPID_PRIVATE_KEY = process.env.VAPID_PRIVATE_KEY || ''
 const VAPID_SUBJECT = process.env.VAPID_SUBJECT || 'mailto:admin@localhost'
@@ -1962,6 +1966,21 @@ app.post('/api/assistant/chat', stepUpAuth, async (req, res) => {
 })
 app.post('/api/assistant/chat/stop', stepUpAuth, (req, res) =>
   assistantJson(req, res, '/chat/stop', { method: 'POST', body: JSON.stringify({ turn_id: req.body?.turn_id }) }))
+// Voice: the owner's utterances go to the mic service (speech to text and the dictation keywords) and its actions come
+// back. Same passkey boundary as the chat; nothing about what was said is logged or audited (server/voice.js).
+const voiceRoute = async (kind, req, res) => {
+  try {
+    const { status, json } = await forwardVoice(kind, { user: req.user.username, body: req.body, headers: req.headers, url: MIC_URL, token: MIC_TOKEN })
+    const event = auditName(kind, req.user.username)
+    if (event) await audit(event, req)
+    res.status(status).json(json)
+  } catch (e) {
+    if (e instanceof VoiceError) return res.status(e.status).json({ error: e.message })
+    res.status(503).json({ error: UNAVAILABLE })
+  }
+}
+app.post('/api/assistant/mic/utterance', stepUpAuth, express.raw({ type: () => true, limit: MAX_AUDIO_BYTES }), (req, res) => voiceRoute('utterance', req, res))
+app.post('/api/assistant/mic/:kind(session|tick|control)', stepUpAuth, (req, res) => voiceRoute(req.params.kind, req, res))
 app.get('/api/assistant/conversations', stepUpAuth, (req, res) => assistantJson(req, res, '/conversations'))
 app.get('/api/assistant/conversations/:id', stepUpAuth, (req, res) =>
   assistantJson(req, res, `/conversations/${encodeURIComponent(req.params.id)}`))

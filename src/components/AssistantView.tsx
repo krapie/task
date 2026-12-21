@@ -4,8 +4,11 @@ import { useStepUp } from '../lib/useStepUp'
 import { confirmDialog } from '../lib/notify'
 import { useEscToStop } from '../lib/useEscToStop'
 import { useStickToBottom } from '../lib/useStickToBottom'
-import { ask, assistantStore, browserSessionOf, dropQueued, isRemoteStreaming, moveChat, open, queuedFor, refreshList, remove, sendQueued, setChatProfile, setChoice, setError as setStoreError, startNew, stop, type QueuedPrompt } from '../lib/assistantStore'
-import { useApprovals } from '../lib/useApprovals'
+import { ask, assistantStore, browserSessionOf, chatView, dropQueued, isRemoteStreaming, moveChat, open, queuedFor, refreshList, remove, sendQueued, setChatProfile, setChoice, setError as setStoreError, startNew, stop, type QueuedPrompt } from '../lib/assistantStore'
+import { approvalForChat, useApprovals } from '../lib/useApprovals'
+import { useAssistantVoice, voiceSupported } from '../lib/useAssistantVoice'
+import { refuseDecision, vocabFromTitles } from '../lib/voiceActions'
+import { VoiceButton } from './VoiceButton'
 import { ActionCard, ApprovalCard, BrowserPanel, ReservationProposal, SiteConsent, SiteProposal, WatchProposal, isApprovalTool, isWriteTool, requestSignIn } from './AssistantCards'
 import { IntegrationsView, ReservationLine, ScheduleView } from './AssistantTools'
 import StepUpBar from './StepUpBar'
@@ -292,7 +295,8 @@ export function QueuedPrompts({ items }: { items: QueuedPrompt[] }) {
   ))
 }
 
-function Composer({ value, onChange, onSubmit, onStop, busy, placeholder }: {
+function Composer({ value, onChange, onSubmit, onStop, busy, placeholder, voice }: {
+  voice?: React.ReactNode
   placeholder: string
   value: string
   onChange: (v: string) => void
@@ -314,6 +318,7 @@ function Composer({ value, onChange, onSubmit, onStop, busy, placeholder }: {
   return (
     <form className="as-composer" onSubmit={submit}>
       <textarea ref={ref} rows={1} placeholder={placeholder} value={value} onChange={e => onChange(e.target.value)} onKeyDown={onKeyDown} aria-label="Message" />
+      {voice}
       {busy && <button type="button" className="as-send" onClick={onStop} aria-label="Stop" title="Stop (Esc)"><Icon name="stop" /></button>}
       {(!busy || value.trim()) && <button type="submit" className="as-send" disabled={!value.trim()} aria-label={busy ? 'Queue' : 'Send'} title={busy ? 'Send after this answer' : 'Send'}><Icon name="send" /></button>}
     </form>
@@ -387,7 +392,7 @@ export default function AssistantView({ isAuth, initialChatId, onOpenNotes, draf
   const remoteStreaming = isRemoteStreaming(store)
   useEscToStop(unlocked && (busy || remoteStreaming), stop, mainRef) // Esc in the chat interrupts the agent; the browser panel keeps its own keys
   // Several chats can answer at once: the list marks the ones that answer and the ones that wait for the owner.
-  const { approvals } = useApprovals(3000, unlocked)
+  const { approvals, forget } = useApprovals(3000, unlocked)
   const waiting = new Set(approvals.map(a => a.conversation_id))
   const elsewhere = approvals.filter(a => a.conversation_id && a.conversation_id !== chat.id)
   const answering = !!list?.some(c => c.streaming)
@@ -428,6 +433,38 @@ export default function AssistantView({ isAuth, initialChatId, onOpenNotes, draf
   }, [draft])
 
   const send = (q: string) => { setInput(''); void ask(q) }
+
+  // Voice: what the mic service heard is applied to this chat (lib/voiceActions.ts). The context is read fresh on every
+  // action, because the chat, the composer and the waiting question change while the owner talks.
+  const inputRef = useRef(input)
+  inputRef.current = input
+  const approvalsRef = useRef(approvals)
+  approvalsRef.current = approvals
+  const recentChats = [...(list ?? [])].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, RECENT_COUNT)
+  const voiceNav = useRef<{ list: AssistantSummary[]; id: string | null; open: (id: string) => void; fresh: () => void }>({ list: [], id: null, open: () => {}, fresh: () => {} })
+  voiceNav.current = { list: recentChats, id: chat.id, open: id => { setSidebar(false); setTool('chat'); void open(id) }, fresh: () => { startNew(); setSidebar(false); setTool('chat'); inputRef.current = ''; setInput('') } }
+  const waitingHere = () => approvalForChat(approvalsRef.current, voiceNav.current.id) // of the chat that is open now
+  const voice = useAssistantVoice({
+    getInput: () => inputRef.current,
+    setInput: v => { inputRef.current = v; setInput(v) },
+    ask: q => void ask(q),
+    stopAnswer: stop,
+    chat: chatView,
+    waiting: () => waitingHere()?.id ?? null,
+    decide: (d, heard) => {
+      const asked = waitingHere()
+      return refuseDecision(asked, heard, d) ?? api.assistant.decide(asked!.id, d).then(() => forget(asked!.id))
+    },
+    go: to => {
+      const { list: recent, id, open: openIt, fresh } = voiceNav.current
+      if (to === 'new') { fresh(); return true }
+      const at = recent.findIndex(c => c.id === id)
+      const target = typeof to === 'number' ? recent[to - 1] : recent[to === 'next' ? at + 1 : at < 0 ? 0 : at - 1]
+      if (!target || target.id === id) return false
+      openIt(target.id)
+      return true
+    },
+  }, () => vocabFromTitles(voiceNav.current.list.map(c => c.title)), unlocked && tool === 'chat')
   const openChat = (id: string) => { setSidebar(false); setTool('chat'); void open(id) }
   const newChat = () => { startNew(); setSidebar(false); setTool('chat'); setInput('') }
   const removeChat = async (c: AssistantSummary) => {
@@ -523,7 +560,7 @@ export default function AssistantView({ isAuth, initialChatId, onOpenNotes, draf
   ].filter(g => g.items.length > 0)
   const currentFolder: AssistantFolder = list?.find(c => c.id === chat.id)?.folder ?? 'other'
 
-  const composer = <Composer placeholder={profile === 'assistant' ? 'Ask me to do something: add an event, check mail, book a table' : profile === 'personal' ? 'Ask about your money, health, notes or the market' : 'Ask me to do something, or about your money, health, notes'} value={input} onChange={setInput} onSubmit={() => send(input)} onStop={stop} busy={busy || remoteStreaming} />
+  const composer = <><Composer placeholder={profile === 'assistant' ? 'Ask me to do something: add an event, check mail, book a table' : profile === 'personal' ? 'Ask about your money, health, notes or the market' : 'Ask me to do something, or about your money, health, notes'} value={input} onChange={setInput} onSubmit={() => send(input)} onStop={stop} busy={busy || remoteStreaming} voice={voiceSupported() ? <VoiceButton state={voice.state} buttonRef={voice.button} onStart={() => void voice.start()} onStop={voice.stop} onUnmute={voice.unmute} /> : undefined} />{voice.message && <p className="as-voice-note" role="status">{voice.message}</p>}</>
 
   return (
     <div className="assistant-view">
