@@ -14,8 +14,9 @@ import OverviewSecure, { type SecureView } from './OverviewSecure'
 import { Splitter } from './Splitter'
 import { Empty, Loading } from './Ui'
 
-// Today on one desktop screen, in two bands. Upper: what is left today, the next calendar events and the
-// inbox (News takes its place while there is no unread mail). Lower (owner only, behind the passkey step-up): health, assets and the trader (OverviewSecure).
+// Today on one desktop screen, in three bands. Day band: what is left today, the next calendar events and the
+// inbox (a column only while there is unread mail). News band (signed in): one section per category. Private band
+// (owner only, behind the passkey step-up): health, assets and the trader (OverviewSecure), a single row while locked.
 // Today and the events come from App's own state, so a tick here is the same write as a tick on the Tasks
 // board; mail is the Overview's own request.
 
@@ -65,7 +66,7 @@ const GROUPS: { kind: TodayKind; label: string }[] = [
 // The limits keep the private band's header and a locked row, and the day band's Today ring and a few rows.
 const SECURE_KEY = 'kp-ov-secure-h'
 const SECURE_MIN = 150
-const TOP_MIN = 260
+const TOP_MIN = 320
 function readSecureH(): number | null {
   try {
     const v = Number(localStorage.getItem(SECURE_KEY))
@@ -115,11 +116,11 @@ export function OverviewView(p: Props) {
   const generalUnread = mail.data?.counts.general
   useEffect(() => { if (generalUnread != null) p.onMailUnread(generalUnread) }, [generalUnread]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // An empty inbox leaves its panel free: show the latest News stories there instead.
+  // The Inbox column only exists while there is unread mail; without it the day band is two columns wide.
   const inboxEmpty = generalUnread === 0
-  // One section per category, in the server's order (Korea, Finance, Tech, World): the newest three, at most two per publisher.
+  // News is a band of its own under the day band. One section per category, in the server's order (Korea, Finance, Tech, World): the newest three, at most two per publisher.
   // A category that fails or is empty is left out, so one dead source never blanks the panel.
-  const news = useRemote<{ category: NewsCategory; items: NewsItem[] }[]>(p.isAuth && inboxEmpty, async () => {
+  const news = useRemote<{ category: NewsCategory; items: NewsItem[] }[]>(p.isAuth, async () => {
     const { categories } = await api.news.getSources()
     const sections = await Promise.all(categories.map(async category => ({
       category,
@@ -153,18 +154,21 @@ export function OverviewView(p: Props) {
 
   // Height of the private band: the stored value, kept inside the limits for the window as it is now.
   const ovRef = useRef<HTMLDivElement>(null)
+  const newsRef = useRef<HTMLDivElement>(null)
   const [boxH, setBoxH] = useState(0)
+  const [newsH, setNewsH] = useState(0)
   const [secureH, setSecureH] = useState<number | null>(readSecureH)
   useLayoutEffect(() => {
     const el = ovRef.current
     if (!el) return
-    const measure = () => setBoxH(el.clientHeight)
+    const measure = () => { setBoxH(el.clientHeight); setNewsH(newsRef.current?.offsetHeight ?? 0) }
     measure()
     const ro = new ResizeObserver(measure)
     ro.observe(el)
+    if (newsRef.current) ro.observe(newsRef.current)
     return () => ro.disconnect()
-  }, [])
-  const secureMax = Math.max(SECURE_MIN, boxH - TOP_MIN)
+  }, [news.data, news.failed])
+  const secureMax = Math.max(SECURE_MIN, boxH - TOP_MIN - newsH)
   const secureNow = secureH == null ? null : Math.round(Math.min(Math.max(secureH, SECURE_MIN), secureMax))
   const splitter = (
     <Splitter
@@ -182,7 +186,7 @@ export function OverviewView(p: Props) {
       className={`ov${p.chatButton ? ' ov-chat-clear' : ''}${p.isOwner ? ' ov-has-secure' : ''}`}
       style={p.isOwner && secureNow != null ? { '--ov-secure-h': `${secureNow}px`, '--ov-top-min': `${TOP_MIN}px` } as CSSProperties : undefined}
     >
-      <div className={`ov-band ov-top${p.isAuth ? '' : ' ov-top-guest'}`}>
+      <div className={`ov-band ov-top${p.isAuth && !inboxEmpty ? '' : ' ov-top-2'}`}>
         <Panel title="Today" count={p.ready ? (left ? `${left} left` : today_.length ? 'all done' : '') : ''} onOpen={p.onOpenTasks} className="ov-today">
           {!p.ready ? <Loading rows={6} /> : items.length === 0 ? (
             <Empty compact icon="routine" title="Nothing planned today" hint="Routines, bonus tasks, events and todos due today show up here." />
@@ -251,46 +255,6 @@ export function OverviewView(p: Props) {
           )}
         </Panel>
 
-        {p.isAuth && inboxEmpty && (
-          <Panel title="News" onOpen={p.onOpenNews} className="ov-inbox">
-            {news.failed && !news.data ? <p className="ov-quiet">News is unavailable right now.</p>
-              : !news.data ? <Loading rows={4} />
-              : (
-                <>
-                  {news.data.length === 0 ? <p className="ov-quiet">No unread mail, and no stories right now.</p> : (
-                    <>
-                    <p className="ov-quiet ov-unread-none">
-                      No unread mail{mail.data && mail.data.counts.others > 0 ? ` (${mail.data.counts.others} in Others)` : ''}. Latest stories:
-                    </p>
-                    <div className="ov-scroll">
-                      {news.data.map(({ category, items }) => (
-                        <div key={category.id} className="ov-group">
-                          <button
-                            className="ov-sub ov-sub-link"
-                            onClick={() => { writeNewsFilter({ kind: 'category', id: category.id }); p.onOpenNews() }}
-                          >{category.name}</button>
-                          <ul className="ov-list">
-                            {items.map(n => (
-                              <li key={n.link}>
-                                <a className="ov-mailrow ov-newsrow" href={n.link} target="_blank" rel="noopener noreferrer">
-                                  <span className="ov-mailbody">
-                                    <span className="ov-newstitle">{n.title}</span>
-                                    <span className="ov-meta">{[n.source ?? n.author, n.published && timeAgo(n.published)].filter(Boolean).join(' · ')}</span>
-                                  </span>
-                                </a>
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      ))}
-                    </div>
-                    </>
-                  )}
-                </>
-              )}
-          </Panel>
-        )}
-
         {p.isAuth && !inboxEmpty && (
           <Panel title="Inbox" onOpen={p.onOpenMail} className="ov-inbox">
             {mail.failed && !mail.data ? <p className="ov-quiet">Mail is unavailable right now.</p>
@@ -324,6 +288,39 @@ export function OverviewView(p: Props) {
           </Panel>
         )}
       </div>
+
+      {p.isAuth && !(news.data && news.data.length === 0) && (
+        <div ref={newsRef} className="ov-band ov-newsband">
+          <Panel title="News" count={inboxEmpty && mail.data && mail.data.counts.others > 0 ? `No unread mail · ${mail.data.counts.others} in Others` : undefined} onOpen={p.onOpenNews} className="ov-news">
+            {news.failed && !news.data ? <p className="ov-quiet">News is unavailable right now.</p>
+              : !news.data ? <Loading rows={3} />
+              : (
+                <div className="ov-newscols">
+                  {news.data.map(({ category, items }) => (
+                    <div key={category.id} className="ov-group">
+                      <button
+                        className="ov-sub ov-sub-link"
+                        onClick={() => { writeNewsFilter({ kind: 'category', id: category.id }); p.onOpenNews() }}
+                      >{category.name}</button>
+                      <ul className="ov-list">
+                        {items.map(n => (
+                          <li key={n.link}>
+                            <a className="ov-mailrow ov-newsrow" href={n.link} target="_blank" rel="noopener noreferrer">
+                              <span className="ov-mailbody">
+                                <span className="ov-newstitle">{n.title}</span>
+                                <span className="ov-meta">{[n.source ?? n.author, n.published && timeAgo(n.published)].filter(Boolean).join(' · ')}</span>
+                              </span>
+                            </a>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              )}
+          </Panel>
+        </div>
+      )}
 
       {p.isOwner && <OverviewSecure isAuth={p.isAuth} onOpen={p.onOpenLife} fixed={secureNow != null} splitter={splitter} />}
     </div>

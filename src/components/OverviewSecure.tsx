@@ -56,18 +56,19 @@ export default function OverviewSecure({ isAuth, onOpen, fixed, splitter }: { is
   useEffect(() => { if (unlocked) load() }, [unlocked, load])
 
   return (
-    <div className={`ov-band ov-secure${fixed ? ' ov-secure-fixed' : ''}`}>
-      {splitter}
+    <div className={`ov-band ov-secure${fixed && unlocked ? ' ov-secure-fixed' : ''}${unlocked ? '' : ' ov-secure-locked'}`}>
+      {unlocked && splitter}
       <div className="ov-secure-head">
         <span className="ov-secure-title"><Icon name="lock" size={14} /> Private</span>
         <StepUpBar unlocked={unlocked} busy={busy} remaining={remaining} masked={masked} onToggleMask={() => setMasked(m => !m)} onUnlock={unlock} onLock={lock} />
       </div>
       {error && <p className="ov-secure-error">{error}</p>}
-      <div className="ov-secure-grid">
+      {/* Locked, the three panels would only be lock icons: the band shrinks to its header row until the passkey opens it. */}
+      {unlocked && <div className="ov-secure-grid">
         <HealthPanel unlocked={unlocked} masked={masked} s={health} onOpen={() => onOpen('health')} />
         <AssetsPanel unlocked={unlocked} masked={masked} s={assets} onOpen={() => onOpen('assets')} />
         <TraderPanel unlocked={unlocked} masked={masked} s={trader} onOpen={() => onOpen('trader')} />
-      </div>
+      </div>}
     </div>
   )
 }
