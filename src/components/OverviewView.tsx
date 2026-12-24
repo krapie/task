@@ -9,7 +9,6 @@ import { useRemote } from '../lib/useRemote'
 import type { CalendarEvent, MailThread, NewsDigest, MailUnreadCounts, NewsCategory, NewsItem, Slot, Template, TodoItem } from '../types'
 import { writeNewsFilter } from '../lib/newsFilter'
 import { DigestBody } from './OverviewDigest'
-import { NeedsPanel } from './OverviewNeeds'
 import { Ring } from './Charts'
 import { Panel } from './OverviewPanel'
 import OverviewSecure, { type SecureView } from './OverviewSecure'
@@ -17,7 +16,7 @@ import { Splitter } from './Splitter'
 import { Empty, Loading } from './Ui'
 
 // Today on one desktop screen, in three bands. Day band: what is left today, the next calendar events and the
-// inbox (a column only while there is unread mail). News band (signed in): one section per category. Private band
+// inbox (signed in). News band (signed in): one section per category. Private band
 // (owner only, behind the passkey step-up): health, assets and the trader (OverviewSecure), a single row while locked.
 // Today and the events come from App's own state, so a tick here is the same write as a tick on the Tasks
 // board; mail is the Overview's own request.
@@ -321,7 +320,36 @@ export function OverviewView(p: Props) {
         </Panel>
 
         {p.isAuth && (
-          <NeedsPanel todos={p.todos} today={today} mail={mail} onOpenTasks={p.onOpenTasks} onOpenMail={p.onOpenMail} />
+          <Panel title="Inbox" onOpen={p.onOpenMail} className="ov-inbox">
+            {mail.failed && !mail.data ? <p className="ov-quiet">Mail is unavailable right now.</p>
+              : !mail.data ? <Loading rows={4} />
+              : (
+                <>
+                  <div className="ov-unread">
+                    <b>{mail.data.counts.general}</b>
+                    <span>unread{mail.data.counts.others > 0 ? ` · ${mail.data.counts.others} in Others` : ''}</span>
+                  </div>
+                  {mail.data.latest.length === 0 ? <p className="ov-quiet">No unread mail.</p> : (
+                    <ul className="ov-list ov-scroll">
+                      {mail.data.latest.map(t => {
+                        const from = t.from_name || t.from_address
+                        return (
+                          <li key={t.id}>
+                            <button type="button" className="ov-mailrow" onClick={p.onOpenMail}>
+                              <span className="ov-avatar" aria-hidden="true">{from.trim().charAt(0).toUpperCase() || '?'}</span>
+                              <span className="ov-mailbody">
+                                <span className="ov-mailtop"><b>{from}</b><span className="ov-meta">{timeAgo(t.received_at)}</span></span>
+                                <span className="ov-mailsubject">{t.subject || '(no subject)'}</span>
+                              </span>
+                            </button>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  )}
+                </>
+              )}
+          </Panel>
         )}
       </div>
 

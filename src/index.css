@@ -4209,6 +4209,14 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, [tabindex]
 .ov-event-title { font-size: var(--kp-text-sm); color: var(--kp-fg-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Inbox */
+.ov-unread { display: flex; align-items: baseline; gap: var(--kp-space-2); padding-bottom: var(--kp-space-3); flex-shrink: 0; }
+.ov-unread b { font-size: 30px; font-weight: 600; letter-spacing: -0.03em; line-height: 1; color: var(--kp-fg); }
+.ov-unread span { font-size: var(--kp-text-xs); color: var(--kp-fg-3); }
+.ov-avatar {
+  flex: none; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center;
+  border-radius: var(--kp-radius-md); background: var(--kp-bg-muted); color: var(--kp-fg-2);
+  font-size: var(--kp-text-xs); font-weight: 600;
+}
 .ov-mailrow {
   width: 100%; display: flex; align-items: center; gap: var(--kp-space-3); padding: 8px 0;
   border-bottom: 1px solid var(--kp-border); text-align: left;
@@ -4381,14 +4389,6 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, [tabindex]
   /* The chat button floats over the last panel's bottom right corner: the lower blocks of that panel (result bars, ETF mix, facts row) keep clear of it, the panel's bottom stays level with the others. */
   .ov-chat-clear .ov-secure-grid > .ov-panel:last-child :is(.ov-results, .ov-results ~ .ov-block, .ov-facts) { padding-right: 52px; }
 }
-/* The Overview's Needs you panel. */
-.ov-need-row { width: 100%; background: none; border: none; border-bottom: 1px solid var(--kp-border); text-align: left; cursor: pointer; font: inherit; color: inherit; justify-content: space-between; }
-.ov-more { padding: 6px 0; background: none; border: none; font-family: var(--kp-font-mono); font-size: var(--kp-text-2xs); color: var(--kp-fg-3); cursor: pointer; }
-.ov-more:hover { color: var(--kp-fg); }
-@media (max-width: 899px) {
-  /* What needs the owner comes first on a phone. */
-  .ov-top .ov-needs { order: -1; }
-}
 
 /* A window under 1000 px high: two stories per category, so the day band keeps its room. */
 @media (min-width: 900px) and (max-height: 1000px) {
@@ -4404,7 +4404,7 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, [tabindex]
 @media (max-width: 899px) {
   .ov-scroll { overflow: visible; flex: none; }
   /* The stacked page is long: a phone lists five events and four mails; the panel title opens the whole tab. */
-  .ov-events .ov-list > li:nth-child(n + 6) { display: none; }
+  .ov-events .ov-list > li:nth-child(n + 6), .ov-inbox .ov-list > li:nth-child(n + 5) { display: none; }
   .ov-secure-grid > .ov-panel:last-child { border-bottom: none; }
   /* A locked panel on a phone is a short row (the blurred shape would make the stacked page very long). */
   .ov-veil-shape { display: none; }

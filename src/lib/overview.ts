@@ -149,11 +149,3 @@ export function relativeDay(date: string, today: string): string {
   const d = diffDays(today, date)
   return d === 1 ? 'Tomorrow' : `in ${d} days`
 }
-
-// Open todos whose due date has passed, the longest overdue first.
-export function overdueTodos(todos: TodoItem[], today: string): { id: string; text: string; late: number }[] {
-  return todos
-    .filter(t => !t.completed && t.due_date && t.due_date < today)
-    .sort((a, b) => (a.due_date as string).localeCompare(b.due_date as string))
-    .map(t => ({ id: t.id, text: t.text, late: diffDays(t.due_date as string, today) }))
-}
