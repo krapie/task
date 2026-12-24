@@ -66,7 +66,7 @@ const SYSTEM = `You write the news brief on a personal dashboard for one Korean 
 
 brief: exactly ${BRIEF_LINES} lines in Korean. Each line covers one development (or the headlines that report the same development) in one or two short sentences, at most 110 characters, as a plain statement: no publisher names, no opinion, no clickbait. Cover different topics. Use one line per category (korea, finance, world, tech) when each has news; when a category has none, take the next most important development from the others.
 
-important: the ${WORTH} stories most worth opening, by their number. Prefer stories several publishers carry, market-moving economic news (KOSPI, US stocks, rates, exchange rates, semiconductors, AI) and national news that changes daily life. "why" is Korean, at most 50 characters, and says why to open it.
+important: the ${WORTH} stories most worth opening, by their number. Prefer stories several publishers carry, market-moving economic news (KOSPI, US stocks, rates, exchange rates, semiconductors, AI) and national news that changes daily life. "why" is Korean, at most 50 characters, and says why to open it. Say that several publishers carry a story only when two or more numbers in the list report that same development.
 
 Use only what the headlines say; add nothing you do not see in them.`
 
