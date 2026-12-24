@@ -4114,8 +4114,8 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, [tabindex]
 /* The news summary: the brief spans two of the three columns the panels above use, the stories worth opening take the third. */
 .ov-digest { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--kp-space-2) 22px; }
 @media (min-width: 900px) {
-  .ov-digest { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .ov-digest-brief { grid-column: span 2; }
+  /* The brief is as wide as its longest line (at most 60 %), the stories worth opening take the rest. */
+  .ov-digest { grid-template-columns: fit-content(60%) minmax(0, 1fr); }
 }
 .ov-digest-brief { min-width: 0; }
 .ov-digest-worth { min-width: 0; }

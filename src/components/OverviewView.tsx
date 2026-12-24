@@ -215,12 +215,16 @@ export function OverviewView(p: Props) {
     drag.current = final ? null : snap
     const i = BANDS.findIndex(b => b.key === k)
     const next: Stored = { ...snap.stored, [k]: px }
-    const others = BANDS.reduce((n, b, j) => (j === i ? n : n + snap.hs[b.key]), 0)
-    let deficit = px + others - (boxH - floor)
-    for (let j = i - 1; j >= 0 && deficit > 0; j--) {
-      const b = BANDS[j]
-      const take = Math.min(deficit, Math.max(0, snap.hs[b.key] - b.min))
-      if (take > 0) { next[b.key] = snap.hs[b.key] - take; deficit -= take }
+    // The line is the border between this band and the one above it: dragging it up takes the room from that band
+    // first (down to its floor), then from the day band; dragging it down gives the room back to the band above
+    // when the owner had sized it, else to the day band. The line above the first band borders the day band.
+    const grow = px - snap.hs[k]
+    const above = i > 0 && snap.hs[BANDS[i - 1].key] > 0 ? BANDS[i - 1] : null
+    if (above && grow > 0) {
+      const take = Math.min(grow, Math.max(0, snap.hs[above.key] - above.min))
+      if (take > 0) next[above.key] = snap.hs[above.key] - take
+    } else if (above && grow < 0 && snap.stored[above.key] != null) {
+      next[above.key] = snap.hs[above.key] - grow
     }
     setStored(next)
     if (final) BANDS.forEach(b => { if (next[b.key] !== snap.stored[b.key]) writeH(b.storage, next[b.key]) })
