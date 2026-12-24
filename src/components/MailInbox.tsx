@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { api } from '../lib/api'
-import type { MailAccount, MailCategory, MailItem, MailSenderRule, MailThread, MailUnreadCounts } from '../types'
+import type { MailAccount, MailCategory, MailItem, MailRecipient, MailSenderRule, MailThread, MailUnreadCounts } from '../types'
 import { notifyError } from '../lib/notify'
 import { Empty, Loading } from './Ui'
 import { Icon } from './Icons'
@@ -41,6 +41,10 @@ function threadFromItem(item: MailItem): MailThread {
     participants: [item.from_name || item.from_address],
   }
 }
+
+const formatAddress = (name: string | null | undefined, address: string) => (name ? `${name} <${address}>` : address)
+const recipientsOf = (list: MailRecipient[] | null | undefined, kind: MailRecipient['kind']) =>
+  (list ?? []).filter(r => r.kind === kind).map(r => formatAddress(r.name, r.address))
 
 function formatDate(iso: string) {
   const d = new Date(iso)
@@ -204,7 +208,7 @@ function MailMessage({ msg, isDark, expanded, onToggle, onFlag, onPatch }: MailM
         onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle() } }}>
         <span className="mail-thread-msg-from">{sender}</span>
         {!expanded && <span className="mail-thread-msg-snippet">{msg.snippet}</span>}
-        {expanded && <span className="mail-thread-msg-snippet">{msg.from_name ? `<${msg.from_address}>` : ''}</span>}
+        {expanded && <span className="mail-thread-msg-snippet" />}
         <span className="mail-thread-msg-date">{expanded ? new Date(msg.received_at).toLocaleString() : formatDate(msg.received_at)}</span>
         <button
           className={`flag-btn${msg.flagged ? ' flag-btn-active' : ''}`}
@@ -214,6 +218,11 @@ function MailMessage({ msg, isDark, expanded, onToggle, onFlag, onPatch }: MailM
       </div>
       {expanded && (
         <>
+          <dl className="mail-thread-msg-meta">
+            <dt>From</dt><dd>{formatAddress(msg.from_name, msg.from_address)}</dd>
+            {recipientsOf(msg.to_addresses, 'to').length > 0 && <><dt>To</dt><dd>{recipientsOf(msg.to_addresses, 'to').join(', ')}</dd></>}
+            {recipientsOf(msg.to_addresses, 'cc').length > 0 && <><dt>Cc</dt><dd>{recipientsOf(msg.to_addresses, 'cc').join(', ')}</dd></>}
+          </dl>
           <div className="mail-thread-msg-actions">
             {showTranslated ? (
               <>

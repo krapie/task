@@ -2689,6 +2689,24 @@ a { color: var(--kp-fg); text-decoration: none; }
   font-weight: 500;
   color: var(--kp-fg);
 }
+.mail-thread-msg-meta {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 10px;
+  margin: 0;
+  padding: 0 20px 8px;
+  font-size: 12px;
+}
+.mail-thread-msg-meta dt {
+  font-family: var(--kp-font-mono);
+  color: var(--kp-fg-3);
+}
+.mail-thread-msg-meta dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--kp-fg-2);
+  overflow-wrap: anywhere;
+}
 .mail-thread-msg-snippet {
   flex: 1;
   min-width: 0;

@@ -114,6 +114,13 @@ export interface MailSenderRule {
   created_at: string
 }
 
+// One To or Cc recipient of a message; null `to_addresses` = not backfilled yet.
+export interface MailRecipient {
+  kind: 'to' | 'cc'
+  name: string | null
+  address: string
+}
+
 export interface MailItem {
   id: string
   account_id: string
@@ -122,6 +129,7 @@ export interface MailItem {
   subject: string
   from_address: string
   from_name: string | null
+  to_addresses?: MailRecipient[] | null
   received_at: string
   read: boolean
   flagged: boolean
