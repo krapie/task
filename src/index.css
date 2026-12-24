@@ -1004,6 +1004,23 @@ a { color: var(--kp-fg); text-decoration: none; }
 .add-bar-type + .add-bar-type { border-left: 1px solid var(--kp-border); }
 .add-bar-type.selected { background: var(--kp-fg); color: var(--kp-bg); }
 .add-bar .add-task-input { flex: none; width: 100%; }
+/* Folded add bar: one quiet button until it is needed (n opens it, Esc folds it) */
+.add-bar-open {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--kp-space-2);
+  align-self: flex-start;
+  height: 28px;
+  padding: 0 var(--kp-space-3) 0 var(--kp-space-2);
+  border: 1px solid var(--kp-border);
+  border-radius: var(--kp-radius-sm);
+  font-size: var(--kp-text-xs);
+  font-weight: 600;
+  color: var(--kp-fg-3);
+  transition: color var(--kp-dur-fast) var(--kp-ease), border-color var(--kp-dur-fast) var(--kp-ease);
+}
+.add-bar-open:hover { color: var(--kp-fg); border-color: var(--kp-border-strong); }
+@media (max-width: 600px) { .add-bar-open { height: 36px; } }
 
 /* Routine list column: full width; the groups sit side by side on wide screens */
 .routine-col {

@@ -1126,8 +1126,10 @@ export default function App() {
       }
       if (k === 'g') { gAt = Date.now(); return }
       if (k === 'n' && keys.current.view === 'routine') {
-        const el = document.querySelector<HTMLInputElement>('.add-task-input')
-        if (el) { e.preventDefault(); el.focus() }
+        // The add bar is folded by default: open it (it focuses its input), or focus it if open.
+        const el = document.querySelector<HTMLInputElement>('.add-bar .add-task-input')
+        const opener = document.querySelector<HTMLButtonElement>('.add-bar-open')
+        if (el) { e.preventDefault(); el.focus() } else if (opener) { e.preventDefault(); opener.click() }
       } else if (k === '/' && keys.current.view === 'mail') {
         const el = document.querySelector<HTMLInputElement>('.mail-search-input')
         if (el) { e.preventDefault(); el.focus() }

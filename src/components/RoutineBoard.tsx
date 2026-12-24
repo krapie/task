@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import type { TemplateWithState, Addition, Slot, DailyEvent, TodoItem } from '../types'
 import { SLOTS } from '../lib/slots'
 import { Empty } from './Ui'
+import { Icon } from './Icons'
 import { RoutineHeatmap, type RoutineToday } from './RoutineHeatmap'
 
 interface RoutineBoardProps {
@@ -369,6 +370,34 @@ function AddBar({
   const [dueDate, setDueDate] = useState('')
   const [selectedDays, setSelectedDays] = useState<Slot[]>([slot])
   const inputRef = useRef<HTMLInputElement>(null)
+  const barRef = useRef<HTMLDivElement>(null)
+  // Folded to one "+ Add" button by default: most tasks come in through the Assistant.
+  const [open, setOpen] = useState(false)
+
+  useEffect(() => { if (open) inputRef.current?.focus() }, [open])
+  const empty = !text.trim() && !dueDate
+  // Fold again on a click outside while nothing is typed (the date picker's popover is a portal).
+  // On click, not pointerdown: folding shrinks the bar and moves the list, and the click must
+  // land on the row that was pressed first.
+  useEffect(() => {
+    if (!open || !empty) return
+    function onClick(e: MouseEvent) {
+      const t = e.target as Element
+      // The click that opened the bar reaches here too, from the "+ Add" button it replaced.
+      if (!t.isConnected || barRef.current?.contains(t) || t.closest?.('.date-picker-popover')) return
+      setOpen(false)
+    }
+    document.addEventListener('click', onClick)
+    return () => document.removeEventListener('click', onClick)
+  }, [open, empty])
+
+  // Esc folds an empty bar; it never throws away what was typed, and an Esc meant for the
+  // date picker's popover (a portal, so its keys bubble here) is not ours.
+  function onKeyDown(e: React.KeyboardEvent) {
+    if (e.key !== 'Escape' || !empty) return
+    if ((e.target as Element).closest?.('.date-picker-popover')) return
+    setOpen(false)
+  }
 
   useEffect(() => { setSelectedDays([slot]) }, [slot])
   // Guests can't add todos; fall back if the Task type was selected before signing out
@@ -405,8 +434,19 @@ function AddBar({
     : type === 'bonus' ? (isActive ? 'Add bonus task for today…' : `Add bonus task for ${slotLabels[slot]}…`)
     : 'Add a task…'
 
+  if (!open) {
+    return (
+      <div className="add-bar add-bar-folded">
+        <button type="button" className="add-bar-open" onClick={() => setOpen(true)} title="Add (n)">
+          <Icon name="plus" size={16} />
+          Add
+        </button>
+      </div>
+    )
+  }
+
   return (
-    <div className="add-bar">
+    <div className="add-bar" ref={barRef} onKeyDown={onKeyDown}>
       <div className="add-bar-row">
       <div className="add-bar-toggle">
         {(allowTodos ? ['daily', 'bonus', 'task'] as const : ['daily', 'bonus'] as const).map(t => (
