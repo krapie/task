@@ -4,6 +4,7 @@
 import { delay, http, HttpResponse, type HttpHandler } from 'msw'
 import type { ReservationJob, ReservationWatch, WatchInput, AssistantTurn, DailyData, GoalCategory, GoalItem, MailThread, Slot, TemplateWithState } from '../types'
 import * as db from './db'
+import { routineHistory } from '../../server/streaks.js'
 import { heldNow } from '../components/AssistantTools'
 import { UI_MOCKS } from './uiPages'
 
@@ -421,6 +422,15 @@ export const handlers: HttpHandler[] = [
     return ok({ ok: true, count: b.slotDates.length })
   }),
   http.get('/api/daily/:date', async ({ params }) => ok(daily(String(params.date)))),
+  http.get('/api/routines/history', async ({ request }) => {
+    const params = new URL(request.url).searchParams
+    const today = params.get('today') ?? db.day()
+    return ok(routineHistory({
+      templates: empty() ? [] : Object.values(db.templates).flat(),
+      completions: db.completions, skips: db.skips, daysOff: new Set(db.daysOff.keys()),
+      workWeek: db.settings.workWeek, today, date: params.get('date') ?? undefined, weeks: 53,
+    }))
+  }),
 
   http.get('/api/events', async () => ok(list(db.events))),
   http.post('/api/events', async ({ request }) => {

@@ -1067,6 +1067,16 @@ export default function App() {
   const dayOff = selectedDailyData.dayOff ?? null
   const visibleTemplates = dayOff ? [] : selectedTemplates.filter(t => !t.skipped)
 
+  // The active day for the routine heatmap, counted like the board counts its routines.
+  const activeDaily = dailyData[activeSlotDate]
+  const activeOff = !!activeDaily?.dayOff
+  const activeVisible = activeOff ? [] : (templates[activeSlot] ?? []).filter(t => !activeDaily?.skips?.includes(t.id))
+  const activeDone = activeVisible.filter(t => activeDaily?.completions.includes(t.id)).length
+  const routineToday = useMemo(
+    () => isAuth && activeDaily ? { slotDate: activeSlotDate, done: activeDone, total: activeVisible.length, off: activeOff } : null,
+    [isAuth, !!activeDaily, activeSlotDate, activeDone, activeVisible.length, activeOff],
+  )
+
   const boardDone = visibleTemplates.filter(t => t.completed).length
     + selectedDailyData.additions.filter(a => a.completed).length
     + selectedEvents.filter(e => e.completed).length
@@ -1337,6 +1347,7 @@ export default function App() {
                     onLinkTemplate={handleLinkTemplate}
                     onUnlinkTemplate={handleUnlinkTemplate}
                     isAuth={isAuth}
+                    routineToday={routineToday}
                     dayOff={dayOff}
                     onResumeDay={() => void handleSetDayOff([selectedSlotDate], false)}
                   />}

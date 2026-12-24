@@ -1029,6 +1029,63 @@ a { color: var(--kp-fg); text-decoration: none; }
 .task-group { min-width: 0; }
 
 
+/* Routine history heatmap under the add bar (RoutineHeatmap.tsx): one cell per day,
+   the share of routines done in four neutral steps */
+.rh {
+  --rh-cell: 11px;
+  flex-shrink: 0;
+  margin-top: var(--kp-space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--kp-space-2);
+  font-size: var(--kp-text-2xs);
+  color: var(--kp-fg-3);
+}
+.rh-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--kp-space-1) var(--kp-space-4);
+  font-size: var(--kp-text-xs);
+}
+.rh-title { color: var(--kp-fg-2); }
+.rh-num { font-family: var(--kp-font-mono); color: var(--kp-fg); font-variant-numeric: tabular-nums; }
+.rh-sep { margin: 0 var(--kp-space-2); color: var(--kp-fg-4); }
+.rh-scroll { overflow-x: auto; scrollbar-width: none; }
+.rh-scroll::-webkit-scrollbar { display: none; }
+.rh-grid {
+  display: grid;
+  gap: 3px;
+  width: max-content;
+  align-items: center;
+}
+.rh-month { height: 14px; line-height: 14px; white-space: nowrap; overflow: visible; width: var(--rh-cell); }
+.rh-wd { position: sticky; left: 0; z-index: 1; align-self: stretch; padding-right: var(--kp-space-2); line-height: var(--rh-cell); background: var(--kp-bg); }
+.rh-cell {
+  display: block;
+  width: var(--rh-cell);
+  height: var(--rh-cell);
+  border-radius: 2px;
+  background: var(--kp-bg-muted);
+}
+.rh-cell[data-level="none"], .rh-cell[data-level="off"] { background: transparent; box-shadow: inset 0 0 0 1px var(--kp-border-faint); }
+.rh-cell[data-level="future"] { background: transparent; }
+.rh-cell[data-level="1"] { background: var(--kp-border-strong); }
+.rh-cell[data-level="2"] { background: var(--kp-fg-3); }
+.rh-cell[data-level="3"] { background: var(--kp-fg); }
+.rh-cell[data-today] { outline: 1px solid var(--kp-fg-2); outline-offset: 1px; }
+/* Left-aligned: the chat button sits at the bottom right */
+.rh-legend { display: flex; align-items: center; gap: 3px; }
+.rh-legend span:first-child { margin-right: var(--kp-space-1); }
+.rh-legend span:last-child { margin-left: var(--kp-space-1); }
+/* Short desktop windows (about 680 px): smaller cells so the list above keeps its room */
+@media (min-width: 601px) and (max-height: 760px) {
+  .rh { --rh-cell: 8px; margin-top: var(--kp-space-4); gap: var(--kp-space-1); }
+  .rh-grid { gap: 2px; }
+  .rh-wd { line-height: 8px; }
+}
+
 /* Add task input */
 .add-task {
   display: flex;

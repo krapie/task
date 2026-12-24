@@ -1,6 +1,6 @@
 import { trackInflight } from './inflight'
 import { keepsOpenAway, lapsed, readMarker, writeMarker } from './stepUpMarker'
-import type { AssistantApproval, AssistantConversation, BrowserSite, BrowserSiteInput, ReservationInput, ReservationJob, ReservationWatch, WatchInput, BrowserStreamEvent, AssistantChoice, AssistantEvent, AssistantFolder, AssistantProfile, BrowserInput, BrowserSession, BrowserState, Note, NoteSummary, AssistantSummary, Template, Addition, Settings, ExportData, DailyData, Slot, CalendarEvent, EventInput, MailAccount, MailItem, MailThread, MailCategory, MailUnreadCounts, MailSenderRule, MailSyncStatus, NewsItem, NewsCategory, NewsSource, NewsDigest, TodoItem, GoalPeriod, GoalCategory, GoalItem, AssetSummary, FinanceStatus, FinanceNotifySettings, HealthSummary, HealthReport, PushDevice, TraderSummary } from '../types'
+import type { AssistantApproval, AssistantConversation, BrowserSite, BrowserSiteInput, ReservationInput, ReservationJob, ReservationWatch, WatchInput, BrowserStreamEvent, AssistantChoice, AssistantEvent, AssistantFolder, AssistantProfile, BrowserInput, BrowserSession, BrowserState, Note, NoteSummary, AssistantSummary, Template, Addition, Settings, ExportData, DailyData, Slot, CalendarEvent, EventInput, MailAccount, MailItem, MailThread, MailCategory, MailUnreadCounts, MailSenderRule, MailSyncStatus, NewsItem, NewsCategory, NewsSource, NewsDigest, TodoItem, GoalPeriod, GoalCategory, GoalItem, AssetSummary, FinanceStatus, FinanceNotifySettings, HealthSummary, HealthReport, PushDevice, TraderSummary, RoutineHistory } from '../types'
 
 // Sign-in is on auth.kevinprk.com. Its session cookie (host-only on auth,
 // same-site with task) is exchanged for a 15-minute access token that lives
@@ -341,6 +341,10 @@ export const api = {
     reorder: (slot: Slot, ids: string[]) => req<void>('PUT', '/templates/reorder', { slot, ids }),
     link: (id: string, targetId: string) => req<Template[]>('POST', `/templates/${id}/link`, { target_id: targetId }),
     unlink: (id: string) => req<{ ok: boolean }>('DELETE', `/templates/${id}/link`),
+  },
+  routines: {
+    history: (today: string, date: string, tz: string) =>
+      req<RoutineHistory>('GET', `/routines/history?today=${today}&date=${date}&tz=${encodeURIComponent(tz)}`),
   },
   daily: {
     get: (slotDate: string) => req<DailyData>('GET', `/daily/${slotDate}`),

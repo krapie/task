@@ -11,6 +11,7 @@ import { startMetricsServer, telemetry, withSpan } from './telemetry.js'
 import { poolOptions, warmPool } from './pool.js'
 import { noteAccess, NOTE_EDIT_AUDIT_WINDOW_MINUTES } from './notes-access.js'
 import { occursOn } from './recurrence.js'
+import { fmtDate, parseDate, routineHistory } from './streaks.js'
 import { ACTIVE as RESERVATION_ACTIVE, FINISHED as RESERVATION_FINISHED, STATES as RESERVATION_STATES, canMove, jobFromInput, sameBooking, PRESSED_ON_CANCEL, pushFor, kstDate, seriesPlan, seriesPush } from './reservations.js'
 import { AGENT_LOGIN_STATUSES, SEED_SITES, allowedDomains, duplicateOf, firstVisit, siteChanges, siteFromInput, tooManyDomains } from './browser-sites.js'
 import { browserSession } from './browser-session.js'
@@ -753,6 +754,46 @@ app.post('/api/daily/dayoff', auth, async (req, res) => {
     await pool.query('DELETE FROM day_skips WHERE slot_date = ANY($1::text[])', [dates])
   }
   res.json({ ok: true, count: dates.length })
+})
+
+// Routine history for the Tasks tab heatmap (server/streaks.js). `today` is the
+// active slot date and `tz` the browser's time zone: the client knows the reset hour.
+app.get('/api/routines/history', auth, async (req, res) => {
+  const { today, date, tz } = req.query
+  // A real calendar day: the shape alone lets 2026-13-40 through, and that throws below.
+  const realDay = v => typeof v === 'string' && DATE_RE.test(v) && fmtDate(parseDate(v)) === v
+  if (!realDay(today)) return res.status(400).json({ error: 'today (YYYY-MM-DD) required' })
+  if (date !== undefined && !realDay(date)) return res.status(400).json({ error: 'date must be YYYY-MM-DD' })
+  let timeZone = 'Asia/Seoul'
+  if (tz !== undefined) {
+    if (typeof tz !== 'string') return res.status(400).json({ error: 'Unknown tz' })
+    try { new Intl.DateTimeFormat('en-CA', { timeZone: tz }); timeZone = tz } catch { return res.status(400).json({ error: 'Unknown tz' }) }
+  }
+  try {
+    const weeks = 53
+    const from = fmtDate(parseDate(today) - (weeks * 7 + 7) * 86_400_000)
+    const [{ rows: templates }, { rows: comp }, { rows: skip }, { rows: off }, { rows: [ww] }] = await Promise.all([
+      pool.query('SELECT id, slot, created_at FROM templates'),
+      pool.query('SELECT template_id, slot_date FROM template_completions WHERE slot_date >= $1 AND slot_date <= $2', [from, today]),
+      pool.query('SELECT template_id, slot_date FROM template_skips WHERE slot_date >= $1 AND slot_date <= $2', [from, today]),
+      pool.query('SELECT slot_date FROM day_skips WHERE slot_date >= $1 AND slot_date <= $2', [from, today]),
+      pool.query("SELECT value FROM settings WHERE key = 'workWeek'"),
+    ])
+    res.json(routineHistory({
+      templates,
+      completions: new Set(comp.map(r => `${r.template_id}|${r.slot_date}`)),
+      skips: new Set(skip.map(r => `${r.template_id}|${r.slot_date}`)),
+      daysOff: new Set(off.map(r => r.slot_date)),
+      workWeek: ww?.value ?? 'mon-fri',
+      today,
+      date,
+      weeks,
+      timeZone,
+    }))
+  } catch (err) {
+    console.error('routines/history:', err)
+    res.status(500).json({ error: 'Could not load the routine history' })
+  }
 })
 
 app.post('/api/daily/additions', auth, async (req, res) => {

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import type { TemplateWithState, Addition, Slot, DailyEvent, TodoItem } from '../types'
 import { SLOTS } from '../lib/slots'
 import { Empty } from './Ui'
+import { RoutineHeatmap, type RoutineToday } from './RoutineHeatmap'
 
 interface RoutineBoardProps {
   slot: Slot
@@ -31,6 +32,8 @@ interface RoutineBoardProps {
   onLinkTemplate: (id: string, targetId: string) => void
   onUnlinkTemplate: (id: string) => void
   isAuth: boolean
+  /** The active day for the history heatmap (signed in only); null hides it. */
+  routineToday: RoutineToday | null
   dayOff?: { reason: string } | null
   onResumeDay?: () => void
 }
@@ -513,6 +516,7 @@ export function RoutineBoard({
   isAuth,
   dayOff,
   onResumeDay,
+  routineToday,
 }: RoutineBoardProps) {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [revealedId, setRevealedId] = useState<string | null>(null)
@@ -801,6 +805,8 @@ export function RoutineBoard({
         slotLabels={slotLabels}
         allowTodos={isAuth}
       />
+
+      {routineToday && <RoutineHeatmap today={routineToday} />}
     </div>
   )
 }

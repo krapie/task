@@ -52,6 +52,28 @@ export interface DailyData {
   dayOff?: { reason: string } | null
 }
 
+// GET /api/routines/history (server/streaks.js): one entry per calendar day, Monday first.
+export interface RoutineHistoryDay {
+  date: string
+  slotDate: string | null
+  done: number
+  total: number
+  off: boolean
+  future: boolean
+}
+
+export interface RoutineHistory {
+  today: string
+  start: string
+  weeks: number
+  days: RoutineHistoryDay[]
+  done: number
+  currentStreak: number
+  bestStreak: number
+  /** The best run without today's own day, so the client can recount today after a tick */
+  bestBeforeToday: number
+}
+
 export type Recurrence = 'weekly' | 'monthly' | 'yearly'
 
 export interface CalendarEvent {

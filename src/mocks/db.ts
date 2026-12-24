@@ -16,7 +16,7 @@ const month = (back = 0) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
 }
 
-const tpl = (id: string, slot: Slot, text: string, position: number, group_id: string | null = null): Template => ({ id, slot, text, position, group_id, created_at: Date.now() - 86_400_000 * 30 })
+const tpl = (id: string, slot: Slot, text: string, position: number, group_id: string | null = null): Template => ({ id, slot, text, position, group_id, created_at: Date.now() - 86_400_000 * 200 })
 
 export const templates: Record<Slot, Template[]> = {
   mon: [tpl('t1', 'mon', 'Plan the week', 0), tpl('t2', 'mon', 'Review goals', 1)],
@@ -27,6 +27,22 @@ export const templates: Record<Slot, Template[]> = {
   weekend: [tpl('t9', 'weekend', 'Long walk', 0), tpl('t10', 'weekend', 'Meal prep', 1)],
 }
 export const completions = new Set<string>() // `${templateId}|${slotDate}`
+// Six months of routine history for the heatmap: mostly done, some gaps, and the last
+// ten slot days fully done (a streak). Deterministic, so screenshots compare.
+{
+  let seed = 7
+  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  const SLOT_BY_DOW: Slot[] = ['weekend', 'mon', 'tue', 'wed', 'thu', 'fri', 'weekend']
+  for (let i = 180; i >= 1; i--) {
+    const d = new Date(Date.now() - i * 86_400_000)
+    if (d.getDay() === 0) continue // Sunday shares Saturday's slot date
+    const slotDate = day(-i)
+    const r = rand()
+    for (const t of templates[SLOT_BY_DOW[d.getDay()]]) {
+      if (i <= 12 || r > 0.35 || (r > 0.12 && rand() > 0.5)) completions.add(`${t.id}|${slotDate}`)
+    }
+  }
+}
 export const skips = new Set<string>()
 export const daysOff = new Map<string, string>() // slotDate -> reason
 export const additions: Addition[] = [
