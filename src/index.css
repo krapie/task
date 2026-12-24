@@ -4255,10 +4255,8 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, [tabindex]
 .ov-secure-error { margin: 0; padding: 6px 22px; font-size: var(--kp-text-xs); color: var(--kp-fg-2); background: var(--kp-bg-muted); }
 .ov-secure-grid { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .ov-secure .ov-panel { overflow-y: auto; }
-.ov-veil { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
-.ov-veil-shape { flex: 1; min-height: 0; display: flex; flex-direction: column; filter: blur(7px); opacity: 0.45; pointer-events: none; user-select: none; }
-.ov-veil-note { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--kp-space-2); color: var(--kp-fg-3); text-align: center; }
-.ov-veil-note p { margin: 0; max-width: 28ch; font-size: var(--kp-text-xs); line-height: 1.5; }
+.ov-veil-note { display: flex; align-items: center; gap: var(--kp-space-3); padding: var(--kp-space-1) 0; color: var(--kp-fg-3); }
+.ov-veil-note p { margin: 0; font-size: var(--kp-text-xs); line-height: 1.5; }
 .ov-masked { margin: 0; flex: 1; display: flex; align-items: center; font-family: var(--kp-font-mono); font-size: 22px; letter-spacing: 0.1em; color: var(--kp-fg-4); }
 .ov-hero { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--kp-space-3); padding-bottom: var(--kp-space-3); flex-shrink: 0; }
 .ov-big { display: block; font-size: 26px; font-weight: 600; letter-spacing: -0.03em; line-height: 1.1; color: var(--kp-fg); }
@@ -4404,7 +4402,7 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, [tabindex]
   .ov-secure-grid > .ov-panel { border-bottom: none; border-left: 1px solid var(--kp-border); }
   .ov-secure-grid > .ov-panel:first-child { border-left: none; }
   /* The chat button floats over the last panel's bottom right corner: the lower blocks of that panel (result bars, ETF mix, facts row) keep clear of it, the panel's bottom stays level with the others. */
-  .ov-chat-clear .ov-secure-grid > .ov-panel:last-child :is(.ov-results, .ov-results ~ .ov-block, .ov-facts) { padding-right: 52px; }
+  .ov-chat-clear .ov-secure-grid > .ov-panel:last-child :is(.ov-results, .ov-results ~ .ov-block, .ov-facts, .ov-veil-note) { padding-right: 52px; }
 }
 
 /* A window under 1000 px high: two stories per category, so the day band keeps its room. */
@@ -4423,10 +4421,6 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, [tabindex]
   /* The stacked page is long: a phone lists five events and four mails; the panel title opens the whole tab. */
   .ov-events .ov-list > li:nth-child(n + 6), .ov-inbox .ov-list > li:nth-child(n + 5) { display: none; }
   .ov-secure-grid > .ov-panel:last-child { border-bottom: none; }
-  /* A locked panel on a phone is a short row (the blurred shape would make the stacked page very long). */
-  .ov-veil-shape { display: none; }
-  .ov-veil-note { position: static; flex-direction: row; justify-content: flex-start; gap: var(--kp-space-3); padding: var(--kp-space-1) 0; text-align: left; }
-  .ov-veil-note p { max-width: none; }
   /* The private band on a phone: the unlock row on one line, locked panels as short rows. */
   .ov-secure-head { flex-wrap: wrap; row-gap: 4px; }
   .ov-secure-head .assets-topbar { flex: 1 1 100%; justify-content: space-between; }

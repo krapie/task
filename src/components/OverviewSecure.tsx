@@ -5,7 +5,6 @@ import { useStepUp } from '../lib/useStepUp'
 import type { AssetSummary, HealthSummary, TraderSummary } from '../types'
 import { LineChart, Ring, Spark } from './Charts'
 import { Icon } from './Icons'
-import { SHAPE_ASSETS, SHAPE_HEALTH, SHAPE_TRADER } from '../lib/overviewShape'
 import { Panel } from './OverviewPanel'
 import StepUpBar from './StepUpBar'
 
@@ -64,7 +63,6 @@ export default function OverviewSecure({ isAuth, onOpen, fixed, splitter }: { is
         <StepUpBar unlocked={unlocked} busy={busy} remaining={remaining} masked={masked} onToggleMask={() => setMasked(m => !m)} onUnlock={unlock} onLock={lock} />
       </div>
       {error && <p className="ov-secure-error">{error}</p>}
-      {/* Locked, the panels keep their full shape under a blur (made-up numbers), so the Overview reads as full. */}
       <div className="ov-secure-grid">
         <HealthPanel unlocked={unlocked} masked={masked} s={health} onOpen={() => onOpen('health')} />
         <AssetsPanel unlocked={unlocked} masked={masked} s={assets} onOpen={() => onOpen('assets')} />
@@ -74,17 +72,13 @@ export default function OverviewSecure({ isAuth, onOpen, fixed, splitter }: { is
   )
 }
 
-// What a panel shows while locked: its own layout drawn from made-up numbers under a blur, with the reason on top, so
-// the band keeps its shape and no real value is on the screen. Unlocked but loading, failed or empty it is the note
-// alone: made-up numbers must not pass for stale real ones.
-function Veil({ unlocked, failed, loaded, hint, children }: { unlocked: boolean; failed: boolean; loaded: boolean; hint: string; children: ReactNode }) {
+// What a panel shows while it has nothing to show: locked, the reason in one line; unlocked but loading, failed or
+// empty, that state.
+function Veil({ unlocked, failed, loaded, hint }: { unlocked: boolean; failed: boolean; loaded: boolean; hint: string }) {
   return (
-    <div className="ov-veil">
-      {!unlocked && <div className="ov-veil-shape" aria-hidden="true">{children}</div>}
-      <div className="ov-veil-note">
-        <Icon name="lock" size={20} />
-        <p>{!unlocked ? hint : failed ? 'Unavailable right now.' : !loaded ? 'Loading…' : 'No data yet.'}</p>
-      </div>
+    <div className="ov-veil-note">
+      <Icon name="lock" size={16} />
+      <p>{!unlocked ? hint : failed ? 'Unavailable right now.' : !loaded ? 'Loading…' : 'No data yet.'}</p>
     </div>
   )
 }
@@ -96,7 +90,7 @@ function HealthPanel({ unlocked, masked, s, onOpen }: PanelProps<HealthSummary |
   if (!unlocked || !h || masked) {
     return (
       <Panel title="Health" onOpen={onOpen} className="ov-health">
-        {masked && unlocked && h ? <p className="ov-masked">{MASK}</p> : <Veil unlocked={unlocked} failed={s.failed} loaded={s.loaded} hint="Last night's sleep, activity rings and steps."><HealthBody h={SHAPE_HEALTH} /></Veil>}
+        {masked && unlocked && h ? <p className="ov-masked">{MASK}</p> : <Veil unlocked={unlocked} failed={s.failed} loaded={s.loaded} hint="Last night's sleep, activity rings and steps." />}
       </Panel>
     )
   }
@@ -172,7 +166,7 @@ function AssetsPanel({ unlocked, masked, s, onOpen }: PanelProps<AssetSummary>) 
   if (!unlocked || !a || masked) {
     return (
       <Panel title="Assets" onOpen={onOpen} className="ov-assets">
-        {masked && unlocked && a ? <p className="ov-masked">{MASK}</p> : <Veil unlocked={unlocked} failed={s.failed} loaded={s.loaded} hint="Net worth and this month's income and spending."><AssetsBody a={SHAPE_ASSETS} /></Veil>}
+        {masked && unlocked && a ? <p className="ov-masked">{MASK}</p> : <Veil unlocked={unlocked} failed={s.failed} loaded={s.loaded} hint="Net worth and this month's income and spending." />}
       </Panel>
     )
   }
@@ -203,7 +197,7 @@ function TraderPanel({ unlocked, masked, s, onOpen }: PanelProps<TraderSummary>)
   if (!unlocked || !t || masked) {
     return (
       <Panel title="Trader" onOpen={onOpen} className="ov-trader">
-        {masked && unlocked && t ? <p className="ov-masked">{MASK}</p> : <Veil unlocked={unlocked} failed={s.failed} loaded={s.loaded} hint="Portfolio value, weekly buys and the day trade."><TraderBody t={SHAPE_TRADER} /></Veil>}
+        {masked && unlocked && t ? <p className="ov-masked">{MASK}</p> : <Veil unlocked={unlocked} failed={s.failed} loaded={s.loaded} hint="Portfolio value, weekly buys and the day trade." />}
       </Panel>
     )
   }
