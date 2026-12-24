@@ -6,8 +6,9 @@ import {
   type DayData, type TodayItem, type TodayKind,
 } from '../lib/overview'
 import { useRemote } from '../lib/useRemote'
-import type { CalendarEvent, MailThread, MailUnreadCounts, NewsCategory, NewsItem, Slot, Template, TodoItem } from '../types'
+import type { CalendarEvent, MailThread, NewsDigest, MailUnreadCounts, NewsCategory, NewsItem, Slot, Template, TodoItem } from '../types'
 import { writeNewsFilter } from '../lib/newsFilter'
+import { DigestBody } from './OverviewDigest'
 import { NeedsPanel } from './OverviewNeeds'
 import { Ring } from './Charts'
 import { Panel } from './OverviewPanel'
@@ -72,6 +73,7 @@ const BANDS: { key: BandKey; storage: string; min: number; css: string; label: s
   { key: 'news', storage: 'kp-ov-news-h', min: 80, css: '--ov-news-h', label: 'Resize the news band' },
   { key: 'sec', storage: 'kp-ov-secure-h', min: 150, css: '--ov-secure-h', label: 'Resize the private band' },
 ]
+const DIGEST_MAX_AGE_MS = 12 * 3_600_000
 const TOP_MIN = 320 // the day band's floor when no band was sized by hand
 const TOP_FLOOR = 200 // ... and while one is
 type Heights = Record<BandKey, number>
@@ -137,6 +139,10 @@ export function OverviewView(p: Props) {
     return sections.filter(s => s.items.length > 0)
   })
 
+  // A summary of the last day's news replaces the lists while it is fresh (under 12 hours old); without one the lists stay.
+  const digest = useRemote<NewsDigest | null>(p.isAuth, () => api.news.getDigest())
+  const digestFresh = digest.data && Date.now() - Date.parse(digest.data.generated_at) < DIGEST_MAX_AGE_MS ? digest.data : null
+
   const toggle = (i: TodayItem) => {
     if (i.kind === 'event') p.onToggleEvent(i.id)
     else if (i.kind === 'routine') p.onToggleRoutine(i.id)
@@ -178,7 +184,7 @@ export function OverviewView(p: Props) {
     ro.observe(el)
     BANDS.forEach(b => { const n = band(b.key); if (n) ro.observe(n) })
     return () => ro.disconnect()
-  }, [news.data, news.failed, p.isAuth, p.isOwner])
+  }, [news.data, news.failed, p.isAuth, p.isOwner, digestFresh])
 
   const sized = (k: BandKey) => stored[k] != null && hs[k] > 0
   const anyFixed = BANDS.some(b => sized(b.key))
@@ -315,10 +321,11 @@ export function OverviewView(p: Props) {
         )}
       </div>
 
-      {p.isAuth && !(news.data && news.data.length === 0) && (
+      {p.isAuth && (digestFresh || !(news.data && news.data.length === 0)) && (
         <div className={`ov-band ov-newsband${heights.news != null ? ' ov-fixed' : ''}`}>
-          <Panel title="News" onOpen={p.onOpenNews} className="ov-news">
-            {news.failed && !news.data ? <p className="ov-quiet">News is unavailable right now.</p>
+          <Panel title="News" count={digestFresh ? `AI summary · ${timeAgo(digestFresh.generated_at)}` : ''} onOpen={p.onOpenNews} className="ov-news">
+            {digestFresh ? <DigestBody digest={digestFresh} />
+              : news.failed && !news.data ? <p className="ov-quiet">News is unavailable right now.</p>
               : !news.data ? <Loading rows={3} />
               : (
                 <div className="ov-newscols">

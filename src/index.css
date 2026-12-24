@@ -4111,6 +4111,18 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, [tabindex]
 .ov-sub-link:hover { color: var(--kp-fg); text-decoration: underline; }
 .ov-newscols { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--kp-space-2) 22px; }
 .ov-newscols .ov-group + .ov-group { margin-top: 0; }
+/* The news summary: the brief spans two of the three columns the panels above use, the stories worth opening take the third. */
+.ov-digest { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--kp-space-2) 22px; }
+@media (min-width: 900px) {
+  .ov-digest { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .ov-digest-brief { grid-column: span 2; }
+}
+.ov-digest-brief { min-width: 0; }
+.ov-digest-worth { min-width: 0; }
+.ov-brief-row { display: flex; gap: var(--kp-space-3); padding: 6px 0; border-bottom: 1px solid var(--kp-border); }
+.ov-brief-cat { flex: 0 0 52px; padding-top: 2px; font-family: var(--kp-font-mono); font-size: var(--kp-text-2xs); color: var(--kp-fg-3); }
+.ov-brief-text { font-size: var(--kp-text-xs); line-height: 1.5; color: var(--kp-fg); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ov-why { font-size: var(--kp-text-2xs); line-height: 1.4; color: var(--kp-fg-3); }
 .ov-row { display: flex; align-items: center; gap: 11px; padding: 9px 0; border-bottom: 1px solid var(--kp-border); }
 .ov-row:hover { background: var(--kp-hover-bg); }
 .ov-row-text {

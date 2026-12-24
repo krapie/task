@@ -521,6 +521,25 @@ export const handlers: HttpHandler[] = [
   }),
 
   http.get('/api/news/flagged', async () => ok(list(db.news.filter((n) => n.flagged)))),
+  // ?scenario=nodigest: no summary yet (the Overview lists the stories); ?scenario=olddigest: one from 20 hours ago.
+  http.get('/api/news/digest', async () => {
+    const sc = q().get('scenario')
+    if (sc === 'nodigest') return ok(null)
+    return ok({
+      generated_at: new Date(Date.now() - (sc === 'olddigest' ? 20 * 3_600_000 : 2 * 3_600_000)).toISOString(),
+      brief: [
+        { category: 'Korea', text: '여야가 내년 예산안을 합의 처리했고, 한파 특보로 출근길 빙판 주의가 당부됐습니다. (mock)' },
+        { category: 'Finance', text: '코스피는 외국인 순매수에 소폭 올랐지만 환율이 1,450원대로 올라 수입 물가 부담이 커졌습니다. (mock)' },
+        { category: 'World', text: '미국 국채 금리는 이틀째 내렸고, 국제 유가는 수요 우려가 되살아나며 약세입니다. (mock)' },
+        { category: 'Tech', text: '오픈소스 라이선스 변화가 소규모 팀에 미치는 영향이 주요 화제입니다. (mock)' },
+      ],
+      important: [
+        { link: 'https://example.test/k', title: '여야, 내년 예산안 합의 처리 (mock)', source: '조선일보', why: '예산안 처리 일정과 이후 국회 표결에 영향을 줍니다.' },
+        { link: 'https://example.test/h', title: '환율 1,450원대 진입, 수입 물가 부담 커져 (mock)', source: '매일경제', why: '환율 급등은 물가와 해외 자산 평가에 바로 닿습니다.' },
+        { link: 'https://example.test/d', title: '코스피 소폭 상승 마감, 외국인 순매수 이어져 (mock)', source: '매일경제', why: '외국인 수급이 증시 방향을 가늠하는 단서입니다.' },
+      ],
+    })
+  }),
   http.get('/api/news/sources', async () => ok({ categories: db.newsCategories, sources: db.newsSources })),
   http.get('/api/news', async ({ request }) => {
     const q = new URL(request.url).searchParams

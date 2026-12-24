@@ -15,6 +15,7 @@ import { ACTIVE as RESERVATION_ACTIVE, FINISHED as RESERVATION_FINISHED, STATES 
 import { AGENT_LOGIN_STATUSES, SEED_SITES, allowedDomains, duplicateOf, firstVisit, siteChanges, siteFromInput, tooManyDomains } from './browser-sites.js'
 import { browserSession } from './browser-session.js'
 import { CATEGORIES as NEWS_CATEGORIES, getNews, newsSources, sanitizeHtml, warmNews } from './news.js'
+import { latestDigest, startDigestScheduler } from './news-digest.js'
 
 const PORT = process.env.PORT || 3000
 // Sign-in is on auth.kevinprk.com. The web app sends access tokens from
@@ -290,6 +291,15 @@ async function initDb() {
     -- then goes, so a later save without a source stays NULL instead of claiming GeekNews.
     ALTER TABLE news_saved ADD COLUMN IF NOT EXISTS source TEXT DEFAULT 'GeekNews';
     ALTER TABLE news_saved ALTER COLUMN source DROP DEFAULT;
+    -- The Overview's news summary (server/news-digest.js): one row per run, the newest is shown.
+    CREATE TABLE IF NOT EXISTS news_digest (
+      id BIGSERIAL PRIMARY KEY,
+      generated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      model TEXT NOT NULL,
+      input_hash TEXT NOT NULL,
+      items INTEGER NOT NULL,
+      digest JSONB NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS goal_periods (
       id TEXT PRIMARY KEY,
       year INTEGER NOT NULL,
@@ -1834,6 +1844,16 @@ app.get('/api/news', async (req, res) => {
   }
 })
 
+// The summary of the last day's news (made in the background, server/news-digest.js); null until the first one exists.
+app.get('/api/news/digest', auth, async (req, res) => {
+  try {
+    res.json(await latestDigest(pool))
+  } catch (e) {
+    console.error('news digest read:', e.message)
+    res.status(500).json({ error: 'digest unavailable' })
+  }
+})
+
 app.get('/api/news/sources', (req, res) => {
   res.json({ categories: NEWS_CATEGORIES, sources: newsSources() })
 })
@@ -2494,6 +2514,7 @@ initDb().then(async () => {
   startMetricsServer()
   app.listen(PORT, () => console.log(`task-api :${PORT}`))
   warmNews()
+  startDigestScheduler(pool)
 }).catch(err => {
   console.error('DB init failed:', err)
   process.exit(1)

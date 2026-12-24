@@ -181,6 +181,13 @@ export interface NewsItem {
   category?: string
 }
 
+/** The summary of the last day's news (GET /api/news/digest): a few lines in Korean and the stories worth opening. */
+export interface NewsDigest {
+  generated_at: string
+  brief: { category: string; text: string }[]
+  important: { link: string; title: string; source: string | null; why: string }[]
+}
+
 export interface NewsCategory { id: string; name: string }
 export interface NewsSource { id: string; name: string; categories: string[]; ok: boolean; error: string | null }
 
