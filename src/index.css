@@ -1049,7 +1049,9 @@ a { color: var(--kp-fg); text-decoration: none; }
 /* Routine history heatmap under the add bar (RoutineHeatmap.tsx): one cell per day,
    the share of routines done in four neutral steps */
 .rh {
-  --rh-cell: 11px;
+  position: relative;
+  container-type: inline-size;
+  --rh-label: 36px;
   flex-shrink: 0;
   margin-top: var(--kp-space-6);
   display: flex;
@@ -1071,7 +1073,10 @@ a { color: var(--kp-fg); text-decoration: none; }
 .rh-sep { margin: 0 var(--kp-space-2); color: var(--kp-fg-4); }
 .rh-scroll { overflow-x: auto; scrollbar-width: none; }
 .rh-scroll::-webkit-scrollbar { display: none; }
+/* Cells grow with the width so the grid fills it (53 columns), between 11 px (phones
+   scroll) and 24 px (very wide windows stop growing). Defined here, under the .rh container. */
 .rh-grid {
+  --rh-cell: clamp(11px, calc((100cqw - var(--rh-label)) / 53 - 3px), 24px);
   display: grid;
   gap: 3px;
   width: max-content;
@@ -1093,14 +1098,30 @@ a { color: var(--kp-fg); text-decoration: none; }
 .rh-cell[data-level="3"] { background: var(--kp-fg); }
 .rh-cell[data-today] { outline: 1px solid var(--kp-fg-2); outline-offset: 1px; }
 /* Left-aligned: the chat button sits at the bottom right */
-.rh-legend { display: flex; align-items: center; gap: 3px; }
+.rh-legend { --rh-cell: 11px; display: flex; align-items: center; gap: 3px; }
 .rh-legend span:first-child { margin-right: var(--kp-space-1); }
 .rh-legend span:last-child { margin-left: var(--kp-space-1); }
+.rh-tip {
+  position: absolute;
+  z-index: 2;
+  transform: translate(-50%, calc(-100% - 6px));
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--kp-space-1) var(--kp-space-2);
+  border-radius: var(--kp-radius-sm);
+  background: var(--kp-fg);
+  color: var(--kp-bg);
+  font-size: var(--kp-text-2xs);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.rh-tip-date { font-family: var(--kp-font-mono); opacity: 0.7; }
 /* Short desktop windows (about 680 px): smaller cells so the list above keeps its room */
 @media (min-width: 601px) and (max-height: 760px) {
-  .rh { --rh-cell: 8px; margin-top: var(--kp-space-4); gap: var(--kp-space-1); }
-  .rh-grid { gap: 2px; }
-  .rh-wd { line-height: 8px; }
+  .rh { margin-top: var(--kp-space-4); gap: var(--kp-space-1); }
+  /* Still fills the width; only the cap is lower */
+  .rh-grid { --rh-cell: clamp(9px, calc((100cqw - var(--rh-label)) / 53 - 2px), 14px); gap: 2px; }
 }
 
 /* Add task input */

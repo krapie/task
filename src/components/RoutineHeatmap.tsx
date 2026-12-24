@@ -23,11 +23,14 @@ function level(d: RoutineHistoryDay): string {
   return d.done / d.total < 0.5 ? '1' : '2'
 }
 
-function cellTitle(d: RoutineHistoryDay): string {
-  const wd = WEEKDAYS[(new Date(`${d.date}T00:00:00Z`).getUTCDay() + 6) % 7]
-  if (d.off) return `${wd} ${d.date} · Day off`
-  if (d.total === 0) return `${wd} ${d.date} · No routines`
-  return `${wd} ${d.date} · ${d.done}/${d.total} done`
+function dayName(d: RoutineHistoryDay): string {
+  return `${WEEKDAYS[(new Date(`${d.date}T00:00:00Z`).getUTCDay() + 6) % 7]} ${d.date}`
+}
+
+function dayCounts(d: RoutineHistoryDay): string {
+  if (d.off) return 'Day off'
+  if (d.total === 0) return 'No routines'
+  return `${d.done} done · ${d.total - d.done} not done`
 }
 
 const full = (d: { done: number; total: number; off: boolean }) => !d.off && d.total > 0 && d.done === d.total
@@ -50,6 +53,9 @@ export function applyToday(h: RoutineHistory, today: RoutineToday | null): Routi
 export function RoutineHeatmap({ today }: { today: RoutineToday }) {
   const [history, setHistory] = useState<RoutineHistory | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
+  const rootRef = useRef<HTMLElement>(null)
+  // The hovered (or tapped) day and where its tooltip goes, relative to the section.
+  const [tip, setTip] = useState<{ day: RoutineHistoryDay; x: number; y: number } | null>(null)
 
   useEffect(() => {
     let alive = true
@@ -63,6 +69,17 @@ export function RoutineHeatmap({ today }: { today: RoutineToday }) {
 
   const shown = useMemo(() => history && applyToday(history, today), [history, today])
 
+  // A tapped day (touch fires pointerleave on release) stays until a tap elsewhere.
+  useEffect(() => {
+    if (!tip) return
+    function onDown(e: PointerEvent) {
+      if (e.pointerType === 'mouse') return
+      if (!(e.target as Element).closest?.('.rh-grid .rh-cell[data-date]')) setTip(null)
+    }
+    document.addEventListener('pointerdown', onDown)
+    return () => document.removeEventListener('pointerdown', onDown)
+  }, [tip])
+
   // Narrow screens scroll the grid; start at the latest weeks.
   useEffect(() => {
     const el = scrollRef.current
@@ -70,6 +87,19 @@ export function RoutineHeatmap({ today }: { today: RoutineToday }) {
   }, [shown?.weeks])
 
   if (!shown) return null
+
+  const byDate = new Map(shown.days.map(d => [d.date, d]))
+  function onOver(e: React.PointerEvent) {
+    const cell = (e.target as Element).closest<HTMLElement>('.rh-cell[data-date]')
+    const day = cell && byDate.get(cell.dataset.date!)
+    const root = rootRef.current
+    if (!cell || !day || day.future || !root) return setTip(null)
+    const c = cell.getBoundingClientRect()
+    const r = root.getBoundingClientRect()
+    // Kept inside the section so it never runs off the edge (or under the chat button).
+    const x = Math.min(Math.max(c.left + c.width / 2 - r.left, 80), r.width - 80)
+    setTip({ day, x, y: c.top - r.top })
+  }
 
   const todayDate = [...shown.days].reverse().find(d => !d.future)?.date
   const weeks: RoutineHistoryDay[][] = []
@@ -87,7 +117,7 @@ export function RoutineHeatmap({ today }: { today: RoutineToday }) {
   })
 
   return (
-    <section className="rh" aria-label="Routine history">
+    <section className="rh" aria-label="Routine history" ref={rootRef}>
       <div className="rh-head">
         <span className="rh-title">
           <span className="rh-num">{shown.done}</span> routines done in the last year
@@ -99,7 +129,12 @@ export function RoutineHeatmap({ today }: { today: RoutineToday }) {
         </span>
       </div>
       <div className="rh-scroll" ref={scrollRef}>
-        <div className="rh-grid" style={{ gridTemplateColumns: `auto repeat(${weeks.length}, var(--rh-cell))` }}>
+        <div
+          className="rh-grid"
+          style={{ gridTemplateColumns: `var(--rh-label) repeat(${weeks.length}, var(--rh-cell))` }}
+          onPointerOver={onOver}
+          onPointerLeave={e => { if (e.pointerType === 'mouse') setTip(null) }}
+        >
           <span className="rh-wd" />
           {monthLabels.map((m, i) => <span key={`m${i}`} className="rh-month">{m}</span>)}
           {WEEKDAYS.map((wd, r) => (
@@ -107,12 +142,27 @@ export function RoutineHeatmap({ today }: { today: RoutineToday }) {
               <span className="rh-wd">{r % 2 === 0 ? wd : ''}</span>
               {weeks.map(w => {
                 const d = w[r]
-                return <span key={d.date} className="rh-cell" data-level={level(d)} data-today={d.date === todayDate ? '' : undefined} title={d.future ? undefined : cellTitle(d)} />
+                return (
+                  <span
+                    key={d.date}
+                    className="rh-cell"
+                    data-date={d.date}
+                    data-level={level(d)}
+                    data-today={d.date === todayDate ? '' : undefined}
+                    aria-label={d.future ? undefined : `${dayName(d)}: ${dayCounts(d)}`}
+                  />
+                )
               })}
             </div>
           ))}
         </div>
       </div>
+      {tip && (
+        <div className="rh-tip" role="tooltip" style={{ left: tip.x, top: tip.y }}>
+          <span className="rh-tip-date">{dayName(tip.day)}</span>
+          <span>{dayCounts(tip.day)}</span>
+        </div>
+      )}
       <div className="rh-legend" aria-hidden="true">
         <span>Less</span>
         {['0', '1', '2', '3'].map(l => <span key={l} className="rh-cell" data-level={l} />)}
