@@ -8,7 +8,7 @@ import { ask, assistantStore, browserSessionOf, chatView, dropQueued, isRemoteSt
 import { approvalForChat, useApprovals } from '../lib/useApprovals'
 import { useAssistantVoice, voiceSupported } from '../lib/useAssistantVoice'
 import { refuseDecision, vocabFromTitles } from '../lib/voiceActions'
-import { VoiceButton } from './VoiceButton'
+import { VoiceButton, VoiceStatus } from './VoiceButton'
 import { ActionCard, ApprovalCard, BrowserPanel, ReservationProposal, SiteConsent, SiteProposal, WatchProposal, isApprovalTool, isWriteTool, requestSignIn } from './AssistantCards'
 import { IntegrationsView, ReservationLine, ScheduleView } from './AssistantTools'
 import StepUpBar from './StepUpBar'
@@ -560,7 +560,7 @@ export default function AssistantView({ isAuth, initialChatId, onOpenNotes, draf
   ].filter(g => g.items.length > 0)
   const currentFolder: AssistantFolder = list?.find(c => c.id === chat.id)?.folder ?? 'other'
 
-  const composer = <><Composer placeholder={profile === 'assistant' ? 'Ask me to do something: add an event, check mail, book a table' : profile === 'personal' ? 'Ask about your money, health, notes or the market' : 'Ask me to do something, or about your money, health, notes'} value={input} onChange={setInput} onSubmit={() => send(input)} onStop={stop} busy={busy || remoteStreaming} voice={voiceSupported() ? <VoiceButton state={voice.state} buttonRef={voice.button} onStart={() => void voice.start()} onStop={voice.stop} onUnmute={voice.unmute} /> : undefined} />{voice.message && <p className="as-voice-note" role="status">{voice.message}</p>}</>
+  const composer = <><Composer placeholder={profile === 'assistant' ? 'Ask me to do something: add an event, check mail, book a table' : profile === 'personal' ? 'Ask about your money, health, notes or the market' : 'Ask me to do something, or about your money, health, notes'} value={input} onChange={setInput} onSubmit={() => send(input)} onStop={stop} busy={busy || remoteStreaming} voice={voiceSupported() ? <VoiceButton state={voice.state} failed={voice.failed} buttonRef={voice.button} onStart={() => void voice.start()} onStop={voice.stop} onUnmute={voice.unmute} /> : undefined} /><VoiceStatus state={voice.state} message={voice.message} /></>
 
   return (
     <div className="assistant-view">

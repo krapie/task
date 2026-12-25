@@ -45,6 +45,7 @@ interface Run { pipe: MicPipeline; on: boolean; accept: 'all' | 'text' | 'none';
 export function useAssistantVoice(page: VoicePage, vocab: () => string[], enabled: boolean) {
   const [state, setState] = useState<MicState>('off')
   const [notice, setNotice] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false) // the notice is about a sentence that could not be sent or read
   const [error, setError] = useState<string | null>(null) // the microphone did not start
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const button = useRef<HTMLButtonElement>(null)
@@ -52,10 +53,11 @@ export function useAssistantVoice(page: VoicePage, vocab: () => string[], enable
   const pageRef = useRef(page)
   pageRef.current = page
 
-  const say = (m: string) => {
+  const say = (m: string, failure = false) => {
     setNotice(m)
+    setFailed(failure)
     clearTimeout(timer.current)
-    timer.current = setTimeout(() => setNotice(null), 5000)
+    timer.current = setTimeout(() => { setNotice(null); setFailed(false) }, 5000)
   }
 
   const end = useCallback((accept: 'text' | 'none') => {
@@ -73,6 +75,7 @@ export function useAssistantVoice(page: VoicePage, vocab: () => string[], enable
     if (run.current) run.current.accept = 'none'
     setError(null)
     setNotice(null)
+    setFailed(false)
     const dictation = newDictation()
     const pipe = new MicPipeline({
       baseUrl: '/api/assistant/mic',
@@ -86,6 +89,8 @@ export function useAssistantVoice(page: VoicePage, vocab: () => string[], enable
           const now = pageRef.current.waiting()
           // A sentence before this one is still being read: its answer may only go to a question both of them saw.
           r.heard = r.state === 'transcribing' && r.heard !== now ? null : now
+          setNotice(null) // you are talking again: show that, not the last sentence's trouble
+          setFailed(false)
         }
         r.state = s
         setState(s)
@@ -94,9 +99,9 @@ export function useAssistantVoice(page: VoicePage, vocab: () => string[], enable
       onLevel: l => button.current?.style.setProperty('--as-level', l.toFixed(2)),
       onActions: actions => {
         const list = r.accept === 'all' ? actions : r.accept === 'text' ? actions.filter(a => a.kind === 'type') : []
-        applyVoiceActions(list, { ...pageRef.current, decide: d => pageRef.current.decide(d, r.heard), mute: () => pipe.mute(), say }, dictation)
+        applyVoiceActions(list, { ...pageRef.current, decide: d => pageRef.current.decide(d, r.heard), mute: () => pipe.mute(), say: m => say(m) }, dictation)
       },
-      onError: e => { if (r.accept !== 'none') say(messageOf(e)) },
+      onError: e => { if (r.accept !== 'none') say(messageOf(e), true) },
     })
     const r: Run = { pipe, on: true, accept: 'all', state: 'off', heard: null }
     run.current = r
@@ -121,5 +126,5 @@ export function useAssistantVoice(page: VoicePage, vocab: () => string[], enable
     }
   }, [end])
 
-  return { state, button, start, stop: () => end('text'), unmute: () => run.current?.pipe.unmute(), message: notice ?? error }
+  return { state, failed: failed || error !== null, button, start, stop: () => end('text'), unmute: () => run.current?.pipe.unmute(), message: notice ?? error }
 }
