@@ -16,6 +16,7 @@ import { fmtDate, parseDate, routineHistory } from './streaks.js'
 import { ACTIVE as RESERVATION_ACTIVE, FINISHED as RESERVATION_FINISHED, STATES as RESERVATION_STATES, canMove, jobFromInput, sameBooking, PRESSED_ON_CANCEL, pushFor, kstDate, seriesPlan, seriesPush } from './reservations.js'
 import { AGENT_LOGIN_STATUSES, SEED_SITES, allowedDomains, duplicateOf, firstVisit, siteChanges, siteFromInput, tooManyDomains } from './browser-sites.js'
 import { browserSession } from './browser-session.js'
+import { SCHEMA as ASSISTANT_CHANGES_SCHEMA, pruneChanges, registerAssistantWrites } from './assistant-writes.js'
 import { CATEGORIES as NEWS_CATEGORIES, getNews, newsSources, sanitizeHtml, warmNews } from './news.js'
 import { latestDigest, startDigestScheduler } from './news-digest.js'
 
@@ -377,6 +378,7 @@ async function initDb() {
     ALTER TABLE notes ALTER COLUMN hidden SET DEFAULT false;
   `)
   await pool.query(`UPDATE notes SET created_at = updated_at WHERE created_at > updated_at`)
+  await pool.query(ASSISTANT_CHANGES_SCHEMA)
   await pool.query(`ALTER TABLE notes ADD COLUMN IF NOT EXISTS fts tsvector GENERATED ALWAYS AS (to_tsvector('simple', coalesce(title, '') || ' ' || body)) STORED`)
   await pool.query('CREATE INDEX IF NOT EXISTS notes_fts_idx ON notes USING GIN (fts)')
   await initBrowserSites()
@@ -2050,8 +2052,7 @@ app.post('/api/assistant/browser/input', stepUpAuth, withBrowserSession, async (
 })
 
 // What the assistant profile may change in the Task app: called by the operator (bearer PERSONAL_TOKEN, in-cluster,
-// not routed by Envoy). Additions and edits only, never a delete; each call leaves an audit line with the new id.
-// The owner's Undo button uses the normal DELETE routes.
+// not routed by Envoy). Each call leaves an audit line and an assistant_changes row the owner's Undo puts back.
 function operatorAuth(req, res, next) {
   const got = Buffer.from(String(req.headers.authorization || '').replace(/^Bearer /, ''))
   const want = Buffer.from(PERSONAL_TOKEN)
@@ -2059,61 +2060,10 @@ function operatorAuth(req, res, next) {
   next()
 }
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
-const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/
 
-app.post('/internal/assistant/events', operatorAuth, async (req, res) => {
-  const { title, start_date, end_date, time, details } = req.body ?? {}
-  if (!title?.trim() || !DATE_RE.test(start_date ?? '') || !DATE_RE.test(end_date ?? '')) return res.status(400).json({ error: 'title, start_date and end_date (YYYY-MM-DD) are required' })
-  if (end_date < start_date) return res.status(400).json({ error: 'end_date before start_date' })
-  if (time && !TIME_RE.test(time)) return res.status(400).json({ error: 'time must be HH:MM' })
-  if (badDetails(details)) return res.status(400).json({ error: badDetails(details) })
-  const id = randomUUID()
-  const now = Date.now()
-  await pool.query('INSERT INTO events (id, title, start_date, end_date, time, recurrence, details, created_at) VALUES ($1,$2,$3,$4,$5,NULL,$6,$7)', [id, title.trim().slice(0, 200), start_date, end_date, time || null, details ?? '', now])
-  await audit(`assistant_event_add:${id}`, req)
-  res.json({ id, title: title.trim().slice(0, 200), start_date, end_date, time: time || null })
-})
-
-app.put('/internal/assistant/events/:id', operatorAuth, async (req, res) => {
-  const { title, start_date, end_date, time, details } = req.body ?? {}
-  if (!title?.trim() || !DATE_RE.test(start_date ?? '') || !DATE_RE.test(end_date ?? '')) return res.status(400).json({ error: 'title, start_date and end_date (YYYY-MM-DD) are required' })
-  if (end_date < start_date) return res.status(400).json({ error: 'end_date before start_date' })
-  if (time && !TIME_RE.test(time)) return res.status(400).json({ error: 'time must be HH:MM' })
-  if (badDetails(details)) return res.status(400).json({ error: badDetails(details) })
-  // recurrence is left as it is: the assistant does not edit repeating rules.
-  const { rows } = await pool.query('UPDATE events SET title=$1, start_date=$2, end_date=$3, time=$4, details=COALESCE($5, details) WHERE id=$6 RETURNING id, title, start_date, end_date, time, recurrence', [title.trim().slice(0, 200), start_date, end_date, time || null, details ?? null, req.params.id])
-  if (!rows.length) return res.status(404).json({ error: 'event not found' })
-  await audit(`assistant_event_update:${req.params.id}`, req)
-  res.json(rows[0])
-})
-
-app.post('/internal/assistant/todos', operatorAuth, async (req, res) => {
-  const { text, due_date } = req.body ?? {}
-  if (!text?.trim()) return res.status(400).json({ error: 'text required' })
-  if (due_date && !DATE_RE.test(due_date)) return res.status(400).json({ error: 'due_date must be YYYY-MM-DD' })
-  const id = randomUUID()
-  const { rows } = await pool.query('INSERT INTO todos (id, text, due_date) VALUES ($1, $2, $3) RETURNING *', [id, text.trim().slice(0, 300), due_date ?? null])
-  await audit(`assistant_todo_add:${id}`, req)
-  res.json(rows[0])
-})
-
-app.patch('/internal/assistant/todos/:id', operatorAuth, async (req, res) => {
-  if (typeof req.body?.completed !== 'boolean') return res.status(400).json({ error: 'completed (boolean) required' })
-  const { rows } = await pool.query('UPDATE todos SET completed = $1 WHERE id = $2 RETURNING *', [req.body.completed, req.params.id])
-  if (!rows.length) return res.status(404).json({ error: 'todo not found' })
-  await audit(`assistant_todo_update:${req.params.id}`, req)
-  res.json(rows[0])
-})
-
-app.post('/internal/assistant/additions', operatorAuth, async (req, res) => {
-  const { slotDate, text } = req.body ?? {}
-  if (!DATE_RE.test(slotDate ?? '') || !text?.trim()) return res.status(400).json({ error: 'slotDate (YYYY-MM-DD) and text required' })
-  const id = randomUUID()
-  const now = Date.now()
-  await pool.query('INSERT INTO daily_additions VALUES ($1, $2, $3, false, $4)', [id, slotDate, text.trim().slice(0, 300), now])
-  await audit(`assistant_task_add:${id}`, req)
-  res.json({ id, slot_date: slotDate, text: text.trim().slice(0, 300), completed: false })
-})
+// Add, change and delete events, todos, day tasks, routines and goals, each undoable from the chat card
+// (server/assistant-writes.js).
+registerAssistantWrites(app, { pool, audit, operatorAuth, stepUpAuth })
 
 // ── Sites of the assistant's browser ────────────────────────────────────────────────────────────
 // The owner manages the list in the Browser panel (passkey step-up). Every change is pushed as the full allowed-domain list
@@ -2575,6 +2525,9 @@ initDb().then(async () => {
   app.listen(PORT, () => console.log(`task-api :${PORT}`))
   warmNews()
   startDigestScheduler(pool)
+  const prune = () => pruneChanges(pool).catch(err => console.error(`assistant_changes prune failed: ${err.message}`))
+  void prune()
+  setInterval(prune, 24 * 60 * 60_000).unref()
 }).catch(err => {
   console.error('DB init failed:', err)
   process.exit(1)

@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { TASK_DATA_CHANGED } from '../lib/assistantStore'
 import { api } from '../lib/api'
 import type { GoalPeriod, GoalCategory, GoalItem } from '../types'
 import { notifyError } from '../lib/notify'
@@ -166,6 +167,14 @@ export function GoalView({ isAuth }: GoalViewProps) {
   function reload() {
     api.goals.getAll().then(setPeriods).catch(notifyError)
   }
+
+  // The Assistant changed a goal (or the owner pressed Undo on its card): read the goals again.
+  useEffect(() => {
+    if (!isAuth) return
+    const onChanged = () => { api.goals.getAll().then(setPeriods).catch(notifyError) }
+    window.addEventListener(TASK_DATA_CHANGED, onChanged)
+    return () => window.removeEventListener(TASK_DATA_CHANGED, onChanged)
+  }, [isAuth])
 
   function renderScopedBody(period: GoalPeriod | null, label: string, onInit: () => void) {
     if (loading) return <div className="goal-empty"><Loading /></div>

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../lib/api'
+import { TASK_DATA_CHANGED } from '../lib/assistantStore'
 import { notify, notifyError, promptDialog } from '../lib/notify'
 import type { GoalCategory, GoalItem, GoalPeriod } from '../types'
 import { GoalItemRow, useItemOrder } from './GoalView'
@@ -34,6 +35,12 @@ export function RetroView() {
       })
       .catch(e => { notifyError(e); setPeriods([]) })
   }, [lookBack, thisYear])
+  // The Assistant changed a goal (or the owner pressed Undo on its card): read the goals again.
+  useEffect(() => {
+    const onChanged = () => { api.goals.getAll().then(setPeriods).catch(notifyError) }
+    window.addEventListener(TASK_DATA_CHANGED, onChanged)
+    return () => window.removeEventListener(TASK_DATA_CHANGED, onChanged)
+  }, [])
 
   // A tab for every year with a retro, every past year with something to review, the open year and this one.
   const years = useMemo(() => {

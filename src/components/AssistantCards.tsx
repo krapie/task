@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type CompositionEvent, type FormEvent, type KeyboardEvent, type MouseEvent, type TouchEvent } from 'react'
 import { api } from '../lib/api'
-import { assistantStore, TASK_DATA_CHANGED } from '../lib/assistantStore'
+import { assistantStore, TASK_DATA_CHANGED, WRITE_TOOLS } from '../lib/assistantStore'
 import { confirmDialog } from '../lib/notify'
 import { approvalForChat, approvalForTab, useApprovals } from '../lib/useApprovals'
 import { Icon } from './Icons'
@@ -15,8 +15,8 @@ function writeStore(key: string, value: string) {
   try { localStorage.setItem(key, value) } catch { /* ignore */ }
 }
 
-// Tools of the Assistant profile that change the Task app. Each shows what it did; additions can be undone.
-export const WRITE_TOOL = /(^|__)(event_add|event_update|todo_add|todo_complete|task_add)$/
+// Tools of the Assistant profile that change the Task app. Each shows what it did, and Undo puts it back.
+export const WRITE_TOOL = WRITE_TOOLS
 export const isWriteTool = (name: string) => WRITE_TOOL.test(name)
 const isLoginTool = (name: string) => /(^|__)browser_request_login$/.test(name)
 export const isApprovalTool = (name: string) => /(^|__)(request_approval|browser_request_login)$/.test(name)
@@ -28,21 +28,53 @@ const approvalWords = (kind?: string) => kind === 'login'
     ? { head: 'Allow this site?', yes: 'Allow', no: 'Deny', yesDone: 'Allowed and added to your sites', noDone: 'Denied' }
     : { head: 'Needs your approval', yes: 'Approve', no: 'Deny', yesDone: 'Approved', noDone: 'Denied' }
 
-interface ActionResult { created?: 'event' | 'todo' | 'task'; updated?: 'event' | 'todo'; id?: string; title?: string; text?: string; start_date?: string; end_date?: string; time?: string | null; due_date?: string | null; slot_date?: string; completed?: boolean }
+type ItemKind = 'event' | 'todo' | 'task' | 'routine' | 'routine_day' | 'goal_category' | 'goal_item'
+interface ActionResult {
+  created?: ItemKind; updated?: ItemKind; deleted?: ItemKind
+  change_id?: string; id?: string
+  title?: string; text?: string; name?: string
+  start_date?: string; end_date?: string; time?: string | null; recurrence?: string | null; due_date?: string | null
+  slot?: string; slot_date?: string; date?: string
+  completed?: boolean; crossed_out?: boolean; done?: boolean; skipped?: boolean
+  before?: Record<string, unknown>
+  template_completions_removed?: number; event_completions_removed?: number; goal_items_removed?: number
+}
 
 function parseResult(part: ToolPart): ActionResult | null {
   if (!part.result || part.result.error) return null
   try { return JSON.parse(part.result.output) as ActionResult } catch { return null }
 }
 
-function describe(r: ActionResult): { kind: string; text: string } {
-  if (r.created === 'event' || r.updated === 'event') {
+const NOUN: Record<ItemKind, string> = { event: 'event', todo: 'todo', task: 'task', routine: 'routine', routine_day: 'routine', goal_category: 'goal category', goal_item: 'goal' }
+const SLOT: Record<string, string> = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', weekend: 'Weekend' }
+const show = (v: unknown) => (v === null || v === undefined || v === '' ? 'none' : typeof v === 'string' && !/^[\d:-]+$/.test(v) ? `"${v}"` : String(v))
+
+function describe(r: ActionResult): { kind: string; text: string; icon: 'calendar' | 'routine' | 'flag' } {
+  const k = (r.created ?? r.updated ?? r.deleted) as ItemKind
+  const icon = k === 'event' ? 'calendar' : k === 'goal_item' || k === 'goal_category' ? 'flag' : 'routine'
+  const verb = r.created ? 'Added' : r.deleted ? 'Deleted' : 'Updated'
+  let text = r.title ?? r.text ?? r.name ?? ''
+  if (k === 'event') {
     const when = r.start_date === r.end_date || !r.end_date ? r.start_date : `${r.start_date} → ${r.end_date}`
-    return { kind: r.created ? 'Added event' : 'Updated event', text: `${r.title} · ${when}${r.time ? ` ${r.time}` : ''}` }
+    text = `${r.title} · ${when}${r.time ? ` ${r.time}` : ''}${r.recurrence ? ` · ${r.recurrence}` : ''}`
+  } else if (k === 'todo' && r.due_date) text += ` · due ${r.due_date}`
+  else if (k === 'task' && r.slot_date) text += ` · ${r.slot_date}`
+  else if (k === 'routine' && r.slot) text += ` · ${SLOT[r.slot] ?? r.slot}`
+  if (k === 'routine_day') {
+    const b = r.before ?? {}
+    const kind = r.done !== b.done ? (r.done ? 'Marked done' : 'Marked not done') : r.skipped ? 'Hidden for the day' : 'Shown again'
+    return { kind, text: `${text} · ${r.date}`, icon }
   }
-  if (r.created === 'todo') return { kind: 'Added todo', text: `${r.text}${r.due_date ? ` · due ${r.due_date}` : ''}` }
-  if (r.updated === 'todo') return { kind: r.completed ? 'Marked done' : 'Marked not done', text: r.text ?? '' }
-  return { kind: 'Added task', text: `${r.text} · ${r.slot_date}` }
+  // A change of only the done state reads as such; other changes list what they were before.
+  const changed = Object.keys(r.before ?? {})
+  if (r.updated && changed.length === 1 && changed[0] === 'completed') return { kind: r.completed ? 'Marked done' : 'Marked not done', text, icon }
+  if (r.updated && changed.length === 1 && changed[0] === 'crossed_out') return { kind: r.crossed_out ? 'Dropped goal' : 'Restored goal', text, icon }
+  if (r.deleted) {
+    const gone = [r.template_completions_removed && `${r.template_completions_removed} done days`, r.event_completions_removed && `${r.event_completions_removed} done marks`, r.goal_items_removed && `${r.goal_items_removed} goals`].filter(Boolean)
+    if (gone.length) text += ` · with ${gone.join(', ')}`
+  }
+  if (r.updated && changed.length) text += ` (was ${changed.filter(f => f !== 'details').map(f => `${f.replace('_', ' ')} ${show(r.before?.[f])}`).join(', ') || 'other details'})`
+  return { kind: `${verb} ${NOUN[k] ?? 'item'}`, text, icon }
 }
 
 export function ActionCard({ part }: { part: ToolPart }) {
@@ -52,20 +84,24 @@ export function ActionCard({ part }: { part: ToolPart }) {
   const [error, setError] = useState<string | null>(null)
   if (!part.result) return <p className="as-meta as-working">Updating your Task app…</p>
   if (!r) return <p className="as-error">Could not change the Task app: {part.result.output}</p>
-  const { kind, text } = describe(r)
+  const { kind, text, icon } = describe(r)
+  // Changes made before the change log (no change_id) can only undo an addition, through the normal delete routes.
+  const canUndo = !!r.change_id || (!!r.created && !!r.id && ['event', 'todo', 'task'].includes(r.created))
 
   const undo = async () => {
-    if (!r.id || !r.created) return
     setState('working')
     setError(null)
     try {
-      if (r.created === 'event') await api.events.remove(r.id)
-      else if (r.created === 'todo') await api.todos.remove(r.id)
-      else await api.daily.removeAddition(r.id)
+      if (r.change_id) await api.assistant.undoChange(r.change_id)
+      else if (r.created === 'event') await api.events.remove(r.id!)
+      else if (r.created === 'todo') await api.todos.remove(r.id!)
+      else await api.daily.removeAddition(r.id!)
       writeStore(undoneKey, '1')
       setState('undone')
       window.dispatchEvent(new Event(TASK_DATA_CHANGED))
     } catch (err) {
+      // Undone already (in another tab or device): show it as undone.
+      if (err instanceof Error && /already undone/.test(err.message)) { writeStore(undoneKey, '1'); setState('undone'); return }
       setState('idle')
       setError(err instanceof Error ? err.message : String(err))
     }
@@ -74,10 +110,10 @@ export function ActionCard({ part }: { part: ToolPart }) {
   return (
     <div className="as-proposal as-action">
       <div className="as-proposal-head">
-        <Icon name={r.created === 'event' || r.updated === 'event' ? 'calendar' : 'routine'} size={14} />
-        <span className="as-proposal-kind">{state === 'undone' ? 'Undone' : kind}</span>
+        <Icon name={icon} size={14} />
+        <span className="as-proposal-kind">{state === 'undone' ? `Undone · ${kind}` : kind}</span>
         <span className="as-proposal-title">{text}</span>
-        {r.created && state !== 'undone' && (
+        {canUndo && state !== 'undone' && (
           <button type="button" className="btn-ghost btn-sm as-action-undo" onClick={undo} disabled={state === 'working'}>Undo</button>
         )}
       </div>

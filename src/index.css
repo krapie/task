@@ -4494,6 +4494,9 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, [tabindex]
 .as-badge { flex-shrink: 0; align-self: center; font-family: var(--kp-font-mono); font-size: 10px; line-height: 1; color: var(--kp-fg-3); border: 1px solid var(--kp-border); border-radius: var(--kp-radius-sm); padding: 2px 5px; }
 .as-history-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .as-action-undo { margin-left: auto; flex-shrink: 0; }
+/* A change card says what it was before: let the line wrap instead of cutting it, and keep the icon its size. */
+.as-action .as-proposal-head > svg { flex-shrink: 0; }
+.as-action .as-proposal-title { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
 .as-approval { border-color: var(--kp-border-strong); }
 .as-approval-url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--kp-font-mono); }
 

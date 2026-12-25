@@ -100,6 +100,24 @@ const retryTurn = (): AssistantTurn => {
     ],
   }
 }
+// Task changes of every kind (add, change, delete, a routine on one day, goals): each card has Undo.
+const crudTurn = (): AssistantTurn => {
+  const t = (id: string, name: string, input: unknown, output: object) => ({ kind: 'tool' as const, id, name, input, result: { error: false, output: JSON.stringify(output) } })
+  return {
+    id: 's5', question: 'Move the dentist to 16:00, delete the gym routine on Wednesday, tick today\'s run and drop the piano goal.', state: 'done', done: { ok: true, duration_ms: 8000 },
+    parts: [
+      t('x0', 'routines_list', { date: '2026-12-24' }, { slots: {} }),
+      t('x1', 'event_update', { id: 'e1', time: '16:00' }, { updated: 'event', change_id: 'ch-1', id: 'e1', title: 'Dentist', start_date: '2026-12-26', end_date: '2026-12-26', time: '16:00', recurrence: null, before: { time: '15:00' } }),
+      t('x2', 'task_item_delete', { kind: 'routine', id: 'r1' }, { deleted: 'routine', change_id: 'ch-2', id: 'r1', text: 'Gym', slot: 'wed', template_completions_removed: 12 }),
+      t('x3', 'routine_day', { id: 'r2', date: '2026-12-24', done: true }, { updated: 'routine_day', change_id: 'ch-3', id: 'r2', text: 'Run 5 km', slot: 'thu', date: '2026-12-24', done: true, skipped: false, before: { done: false, skipped: false } }),
+      t('x4', 'goal_update', { id: 'g1', crossed_out: true }, { updated: 'goal_item', change_id: 'ch-4', id: 'g1', text: 'Learn piano', completed: false, crossed_out: true, note: null, before: { crossed_out: false } }),
+      t('x5', 'todo_update', { id: 't1', text: 'Call the bank about the card', due_date: '2026-12-30' }, { updated: 'todo', change_id: 'ch-5', id: 't1', text: 'Call the bank about the card', completed: false, due_date: '2026-12-30', before: { text: 'Call bank', due_date: null } }),
+      t('x6', 'routine_add', { slot: 'weekend', text: 'Long run' }, { created: 'routine', change_id: 'ch-6', id: 'r3', text: 'Long run', slot: 'weekend' }),
+      t('x7', 'task_item_delete', { kind: 'event', id: 'e2' }, { deleted: 'event', change_id: 'ch-7', id: 'e2', title: 'Team dinner', start_date: '2026-12-27', end_date: '2026-12-27', time: '19:00', recurrence: null }),
+      { kind: 'text', text: 'Done: the dentist is at **16:00** (was 15:00), the Wednesday **Gym** routine is deleted with its 12 done days, today\'s **Run 5 km** is ticked, and **Learn piano** is dropped. Each card has Undo.' },
+    ],
+  }
+}
 // show_chart calls of every type (mock numbers): a trend with a gap, two series per day, categories, parts of a whole,
 // four series, and a refused call that stays a plain tool call.
 const days = (n: number) => Array.from({ length: n }, (_, i) => new Date(Date.now() - (n - 1 - i) * 86_400_000 + 9 * 3600_000).toISOString().slice(0, 10))
@@ -152,11 +170,13 @@ const nestedLists = [
   '',
   'A plain paragraph after the lists.',
 ].join('\n')
+const undone = new Set<string>()
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3600_000).toISOString()
 const convs: MockConv[] = [
   { id: '00000000-0000-4000-8000-000000000001', profile: 'personal', title: 'How much did I spend in October?', folder: 'money', created_at: hoursAgo(30), updated_at: hoursAgo(30), turns: [mockTurn('s1', 'How much did I spend in October?', 'In October you spent about ₩1,240,000 (mock numbers), mostly food and transport.')] },
   { id: '00000000-0000-4000-8000-000000000002', profile: 'assistant', title: 'Any unread mail that needs a reply?', folder: 'mail', created_at: hoursAgo(5), updated_at: hoursAgo(5), turns: [mockTurn('s2', 'Any unread mail that needs a reply?', 'Two unread mails need a reply: the dentist (confirm Friday) and the landlord (lease question).'), toolTurn(), retryTurn()] },
   { id: '00000000-0000-4000-8000-000000000003', profile: 'personal', title: 'Summarize my week', folder: 'summaries', created_at: hoursAgo(70), updated_at: hoursAgo(70), turns: [mockTurn('s3', 'Summarize my week', 'Four workouts, 7h 10m of sleep on average, and 12 of 15 tasks done (mock numbers).'), mockTurn('s3b', 'Break it down.', nestedLists)] },
+  { id: '00000000-0000-4000-8000-000000000005', profile: 'assistant', title: 'Tidy up my calendar and routines', folder: null, created_at: hoursAgo(1), updated_at: hoursAgo(1), turns: [crudTurn()] },
   { id: '00000000-0000-4000-8000-000000000004', profile: 'personal', title: 'Show my sleep, exercise and spending as charts', folder: 'health', created_at: hoursAgo(90), updated_at: hoursAgo(90), turns: [chartTurn()] },
 ]
 // Scheduled reservations (the Integrations list and the proposal card's approval).
@@ -576,6 +596,13 @@ export const handlers: HttpHandler[] = [
     return ok({ flagged: false })
   }),
 
+  // Undo of one assistant change: the second press answers 409 like task-api.
+  http.post('/api/assistant/changes/:id/undo', async ({ params }) => {
+    await delay(300)
+    if (undone.has(String(params.id))) return HttpResponse.json({ error: 'already undone' }, { status: 409 })
+    undone.add(String(params.id))
+    return HttpResponse.json({ undone: true })
+  }),
   http.get('/api/assistant/conversations', async () =>
     ok({ conversations: [...convs].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).map((c) => ({ id: c.id, profile: c.profile, title: c.title, folder: c.folder, created_at: c.created_at, updated_at: c.updated_at, turns: c.turns.length, streaming: c.turns.some((t) => t.state === 'streaming') })) })),
   http.get('/api/assistant/conversations/:id', async ({ params }) => {

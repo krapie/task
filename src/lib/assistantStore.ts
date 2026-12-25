@@ -19,7 +19,8 @@ const chatOf = (c: AssistantConversation, prev: Chat): Chat => ({ id: c.id, titl
 export const browserSessionOf = (c: Chat) => c.browserSession ?? (c.id ? `conv:${c.id}` : 'main')
 // Fired when the assistant changed something in the Task app (an event, a todo, a task): screens reload their data.
 export const TASK_DATA_CHANGED = 'kp-task-data-changed'
-const WRITE_TOOLS = /(^|__)(event_add|event_update|todo_add|todo_complete|task_add)$/
+// Tools of the Assistant profile that change the Task app (each shows an action card; todo_complete is an older name kept for old chats).
+export const WRITE_TOOLS = /(^|__)(event_add|event_update|todo_add|todo_update|todo_complete|task_add|task_update|routine_add|routine_update|routine_day|goal_add|goal_update|goal_category_add|goal_category_update|task_item_delete)$/
 
 // A prompt sent while an answer was still running. It goes out by itself when that answer is over; after a stop, a
 // failed answer or a move to another chat it is held until the owner sends or removes it (the agent can change data).

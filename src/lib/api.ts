@@ -545,6 +545,8 @@ export const api = {
     list: () => assetReq<{ conversations: AssistantSummary[] }>('GET', '/assistant/conversations').then(r => r.conversations),
     get: (id: string) => assetReq<AssistantConversation>('GET', `/assistant/conversations/${id}`),
     remove: (id: string) => assetReq<void>('DELETE', `/assistant/conversations/${id}`),
+    // Put back one change the assistant made in the Task app (an addition, a change or a deletion).
+    undoChange: (changeId: string) => assetReq<{ undone: boolean }>('POST', `/assistant/changes/${encodeURIComponent(changeId)}/undo`),
     update: (id: string, patch: { title?: string; folder?: AssistantFolder; profile?: AssistantProfile }) => assetReq<void>('PATCH', `/assistant/conversations/${id}`, patch),
     // Every question that waits for the owner, oldest first (an older operator answers with one).
     approvals: () => assetReq<{ approval: AssistantApproval | null; approvals?: AssistantApproval[] }>('GET', '/assistant/approval').then(r => r.approvals ?? (r.approval ? [r.approval] : [])),
