@@ -2,7 +2,7 @@
 // Anything under /api without a handler returns 501 "not mocked" so a gap is visible in the UI.
 // Not mocked yet: the finance import details (a passkey step-up tab). The assistant's chats are kept in memory (convs below) and its answers are scripted (see assistantChat).
 import { delay, http, HttpResponse, type HttpHandler } from 'msw'
-import type { ReservationJob, ReservationWatch, WatchInput, AssistantTurn, DailyData, GoalCategory, GoalItem, MailThread, Slot, TemplateWithState } from '../types'
+import type { Briefing, ReservationJob, ReservationWatch, WatchInput, AssistantTurn, DailyData, GoalCategory, GoalItem, MailThread, Slot, TemplateWithState } from '../types'
 import * as db from './db'
 import { routineHistory } from '../../server/streaks.js'
 import { heldNow } from '../components/AssistantTools'
@@ -364,10 +364,11 @@ function daily(slotDate: string): DailyData {
 const threads = (): MailThread[] =>
   db.mailItems.map((m) => ({ id: m.id, account_id: m.account_id, thread_id: m.thread_id ?? m.id, subject: m.subject, from_address: m.from_address, from_name: m.from_name, received_at: m.received_at, snippet: m.snippet, count: 1, unread_count: m.read ? 0 : 1, flagged: m.flagged, category: m.category ?? 'general', participants: [m.from_name ?? m.from_address] }))
 
-// A real dry run's answer (2026-12-26, real feeds and quotes, nothing stored), as GET /api/news/digest returns it.
-const DIGEST_V2 = {
-  "v": 2,
-  "quotes": [
+// The Overview's info line (GET /api/briefing): Seoul's weather from a real Open-Meteo answer and the market numbers
+// from a real Yahoo fetch (2026-12-26).
+const BRIEFING: Briefing = {
+  weather: { place: 'Seoul', temp: -9, label: 'Clear', kind: 'clear', day: true, max: -8, min: -14, rain: 0, at: '2026-12-26T12:30' },
+  quotes: [
     {
       "id": "sp500",
       "name": "S&P 500",
@@ -425,161 +426,7 @@ const DIGEST_V2 = {
       "date": "2026-12-24"
     }
   ],
-  "sections": [
-    {
-      "id": "tech",
-      "name": "Tech",
-      "items": [
-        {
-          "text": "트럼프 대통령이 반도체 법안에 서명할 예정이다.",
-          "impact": "medium",
-          "assets": [
-            {
-              "asset": "semis",
-              "name": "Semis",
-              "direction": "mixed"
-            }
-          ],
-          "link": "https://www.bloomberg.com/news/audio/2026-12-25/finland-downs-suspected-russian-missile-trump-to-sign-chip-bill",
-          "title": "Finland Downs Suspected Russian Missile, Trump to Sign Chip Bill",
-          "source": "Bloomberg",
-          "publishers": 1
-        },
-        {
-          "text": "네이버클라우드 공공 클라우드가 해킹돼 관리자 정보가 유출됐다.",
-          "impact": "medium",
-          "assets": [],
-          "link": "https://www.chosun.com/economy/tech_it/2026/12/25/GFRDGYRXMM2TSOBXMM3TINZQGQ/",
-          "title": "네이버클라우드, 공공기관용 서비스 해킹… 관리자 정보 일부 유출",
-          "source": "조선일보",
-          "publishers": 1
-        },
-        {
-          "text": "로블록스가 텍사스 아동안전 소송을 7500만달러에 합의했다.",
-          "impact": "medium",
-          "assets": [],
-          "link": "https://techcrunch.com/2026/12/24/roblox-to-pay-75m-to-settle-texas-child-safety-lawsuit/",
-          "title": "Roblox to pay $75M to settle Texas child safety lawsuit",
-          "source": "TechCrunch",
-          "publishers": 1
-        },
-        {
-          "text": "AI 연구자들이 안전 우려로 잇따라 퇴사하며 규제 요구가 커졌다.",
-          "impact": "medium",
-          "assets": [],
-          "link": "https://techcrunch.com/mock-ai-safety",
-          "title": "AI researchers quit over safety concerns (mock)",
-          "source": "TechCrunch",
-          "publishers": 1
-        }
-      ]
-    },
-    {
-      "id": "market",
-      "name": "Market",
-      "items": [
-        {
-          "text": "외국인 매도로 코스피 외국인 비중이 8개월 만에 최저다.",
-          "impact": "high",
-          "assets": [
-            {
-              "asset": "kospi",
-              "name": "KOSPI",
-              "direction": "down"
-            }
-          ],
-          "link": "https://www.mk.co.kr/news/stock/12243136",
-          "title": "“새해에는 제발 돌아와라”…코스피 외국인 비중 8개월 만에 최저",
-          "source": "매일경제",
-          "publishers": 1
-        },
-        {
-          "text": "핀란드가 영공을 침범한 러시아 추정 미사일을 격추했다.",
-          "impact": "medium",
-          "assets": [],
-          "link": "https://www.chosun.com/international/international_general/2026/12/26/H6S5D2JEONER3EDGGMO6RL4XSU/",
-          "title": "핀란드, 러 미사일 추정 비행체 격추...“매우 심각하고 이례적인 사건”",
-          "source": "조선일보",
-          "publishers": 3
-        },
-        {
-          "text": "증권사들이 내년 코스피 전망을 낮춰 잡고 있다.",
-          "impact": "medium",
-          "assets": [
-            {
-              "asset": "kospi",
-              "name": "KOSPI",
-              "direction": "down"
-            }
-          ],
-          "link": "https://www.mk.co.kr/news/stock/12243148",
-          "title": "“왕창 물린 채 해 넘어가네요”…증권가는 내년 코스피 전망 슬그머니 낮춰",
-          "source": "매일경제",
-          "publishers": 1
-        },
-        {
-          "text": "엔비디아가 차세대 AI 칩 출하 일정을 앞당긴다고 밝혔다.",
-          "impact": "medium",
-          "assets": [
-            {
-              "asset": "semis",
-              "name": "Semis",
-              "direction": "up"
-            }
-          ],
-          "link": "https://www.cnbc.com/mock-nvidia",
-          "title": "Nvidia pulls forward next AI chip (mock)",
-          "source": "CNBC",
-          "publishers": 1
-        }
-      ]
-    },
-    {
-      "id": "korea",
-      "name": "Korea",
-      "items": [
-        {
-          "text": "대법원장 탄핵소추안 가결에 반발하는 학생 집회가 확산 중이다.",
-          "impact": "high",
-          "assets": [],
-          "link": "https://www.chosun.com/national/national_general/2026/12/26/5XV4RCAJINDD3GJ2HXGM3UOKDY/",
-          "title": "다시 번지는 대학가 학생총회, 연말연시 83곳 예정... 중·고교생도 국회 앞 집회",
-          "source": "조선일보",
-          "publishers": 2
-        },
-        {
-          "text": "송파 아파트값이 주간 0.73% 내리며 잠실 대단지가 하락했다.",
-          "impact": "medium",
-          "assets": [],
-          "link": "https://www.mk.co.kr/news/realestate/12243129",
-          "title": "“32억이 27억 됐다”…잠실 대단지 집값 하락 ‘속수무책’",
-          "source": "매일경제",
-          "publishers": 1
-        },
-        {
-          "text": "서울 영하 13도 등 올겨울 최강 한파가 전국을 덮쳤다.",
-          "impact": "medium",
-          "assets": [],
-          "link": "https://www.chosun.com/national/welfare-medical/2026/12/26/WH5YQ5UNRBGKHPL67JNC6V73QE/",
-          "title": "영하 16도 강추위, 내일까지 전국 덮친다",
-          "source": "조선일보",
-          "publishers": 2
-        },
-        {
-          "text": "내년 1월부터 대출 규제가 수도권 전역으로 확대된다.",
-          "impact": "medium",
-          "assets": [],
-          "link": "https://www.mk.co.kr/mock-loan",
-          "title": "수도권 대출 규제 확대 (mock)",
-          "source": "매일경제",
-          "publishers": 1
-        }
-      ]
-    }
-  ],
-  "important": [],
-  "brief": []
-} as const
+}
 
 export const handlers: HttpHandler[] = [
   // ?scenario=stepup: the first step-up token request answers with a login_url that comes straight back
@@ -770,10 +617,11 @@ export const handlers: HttpHandler[] = [
   http.get('/api/news/flagged', async () => ok(list(db.news.filter((n) => n.flagged)))),
   // ?scenario=nodigest: no summary yet (the Overview lists the stories); ?scenario=olddigest: one from 20 hours ago.
   // The default is a real dry run's answer (2026-12-26).
-  http.get('/api/news/digest', async () => {
+  http.get('/api/briefing', async () => {
+    // ?scenario=nobriefing: both parts unavailable (no line); ?scenario=noweather: the market numbers only.
     const sc = q().get('scenario')
-    if (sc === 'nodigest') return ok(null)
-    return ok({ generated_at: new Date(Date.now() - (sc === 'olddigest' ? 20 * 3_600_000 : 2 * 3_600_000)).toISOString(), ...DIGEST_V2 })
+    if (sc === 'nobriefing') return ok({ weather: null, quotes: [] })
+    return ok(sc === 'noweather' ? { ...BRIEFING, weather: null } : BRIEFING)
   }),
   http.get('/api/news/sources', async () => ok({ categories: db.newsCategories, sources: db.newsSources })),
   http.get('/api/news', async ({ request }) => {

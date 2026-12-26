@@ -203,31 +203,25 @@ export interface NewsItem {
   category?: string
 }
 
-/** One development in the news summary: one sentence (what happened and what it means), what it may move, and the
- *  story to open. */
-export interface DigestItem {
-  text: string
-  impact: 'high' | 'medium'
-  /** `up` means the number rises: USD/KRW up is a weaker won, US 10Y up a higher yield. */
-  assets: { asset: string; name: string; direction: 'up' | 'down' | 'mixed' }[]
-  link: string
-  title: string
-  source: string | null
-  /** How many publishers reported it. */
-  publishers: number
+/** A market number on the Overview's info line (Yahoo Finance, fetched by the server). `pt` changes read in points. */
+export interface Quote { id: string; name: string; kind: 'pct' | 'pt'; last: number; prev: number; date: string }
+
+/** Seoul's weather on the Overview's info line (Open-Meteo). `kind` picks the icon: clear (sun or moon) or cloud. */
+export interface Weather {
+  place: string
+  temp: number
+  label: string
+  kind: 'clear' | 'cloud'
+  day: boolean
+  max: number | null
+  min: number | null
+  /** Today's highest chance of rain, in percent. */
+  rain: number | null
+  at: string | null
 }
 
-/** A market number in the summary, fetched by the server (never written by the model). */
-export interface DigestQuote { id: string; name: string; kind: 'pct' | 'pt'; last: number; prev: number; date: string }
-
-/** The summary of the last day's news (GET /api/news/digest): Tech, Market and Korea areas with the market
- *  numbers. The server returns null for a row of an older version. */
-export interface NewsDigest {
-  generated_at: string
-  v: number
-  quotes: DigestQuote[]
-  sections: { id: string; name: string; items: DigestItem[] }[]
-}
+/** GET /api/briefing: the Overview's info line. A part that is unavailable is null or empty. */
+export interface Briefing { weather: Weather | null; quotes: Quote[] }
 
 export interface NewsCategory { id: string; name: string }
 export interface NewsSource { id: string; name: string; categories: string[]; ok: boolean; error: string | null }

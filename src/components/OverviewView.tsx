@@ -6,9 +6,9 @@ import {
   type DayData, type TodayItem, type TodayKind,
 } from '../lib/overview'
 import { useRemote } from '../lib/useRemote'
-import type { CalendarEvent, MailThread, NewsDigest, MailUnreadCounts, NewsCategory, NewsItem, Slot, Template, TodoItem } from '../types'
+import type { Briefing, CalendarEvent, MailThread, MailUnreadCounts, NewsCategory, NewsItem, Slot, Template, TodoItem } from '../types'
 import { writeNewsFilter } from '../lib/newsFilter'
-import { DigestBody } from './OverviewDigest'
+import { OverviewBriefing } from './OverviewBriefing'
 import { Ring } from './Charts'
 import { Panel } from './OverviewPanel'
 import OverviewSecure, { type SecureView } from './OverviewSecure'
@@ -72,7 +72,6 @@ const BANDS: { key: BandKey; storage: string; min: number; css: string; label: s
   { key: 'news', storage: 'kp-ov-news-h', min: 80, css: '--ov-news-h', label: 'Resize the news band' },
   { key: 'sec', storage: 'kp-ov-secure-h', min: 150, css: '--ov-secure-h', label: 'Resize the private band' },
 ]
-const DIGEST_MAX_AGE_MS = 12 * 3_600_000
 const TOP_MIN = 320 // the day band's floor when no band was sized by hand
 const TOP_FLOOR = 200 // ... and while one is
 type Heights = Record<BandKey, number>
@@ -126,21 +125,20 @@ export function OverviewView(p: Props) {
   const generalUnread = mail.data?.counts.general
   useEffect(() => { if (generalUnread != null) p.onMailUnread(generalUnread) }, [generalUnread]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // News is a band of its own under the day band. One section per category, in the server's order (Korea, Finance, Tech, World): the newest three, at most two per publisher.
+  // News is a band of its own under the day band. One section per category, in the server's order (Korea, Finance, Tech, World): the newest four titles, at most two per publisher.
   // A category that fails or is empty is left out, so one dead source never blanks the panel.
   const news = useRemote<{ category: NewsCategory; items: NewsItem[] }[]>(p.isAuth, async () => {
     const { categories } = await api.news.getSources()
     const sections = await Promise.all(categories.map(async category => ({
       category,
-      // Ask for a few extra: "Show GN" posts are dropped here, and the section should still hold three.
-      items: (await api.news.getItems({ category: category.id, perSource: 2, limit: 6 }).catch(() => [])).filter(n => !n.title.startsWith('Show GN')).slice(0, 3),
+      // Ask for a few extra: "Show GN" posts are dropped here, and the section should still hold four.
+      items: (await api.news.getItems({ category: category.id, perSource: 2, limit: 8 }).catch(() => [])).filter(n => !n.title.startsWith('Show GN')).slice(0, 4),
     })))
     return sections.filter(s => s.items.length > 0)
   })
 
-  // A summary of the last day's news replaces the lists while it is fresh (under 12 hours old); without one the lists stay.
-  const digest = useRemote<NewsDigest | null>(p.isAuth, () => api.news.getDigest())
-  const digestFresh = digest.data && Date.now() - Date.parse(digest.data.generated_at) < DIGEST_MAX_AGE_MS ? digest.data : null
+  // The info line above the day band: Seoul's weather and a few market numbers.
+  const info = useRemote<Briefing>(p.isAuth, () => api.briefing())
 
   const toggle = (i: TodayItem) => {
     if (i.kind === 'event') p.onToggleEvent(i.id)
@@ -174,7 +172,8 @@ export function OverviewView(p: Props) {
     if (!el) return
     const band = (k: BandKey) => el.querySelector<HTMLElement>({ news: '.ov-newsband', sec: '.ov-secure' }[k])
     const measure = () => {
-      setBoxH(el.clientHeight)
+      // The info line sits above the bands and is not one of them: the room the bands share is what it leaves.
+      setBoxH(el.clientHeight - (el.querySelector<HTMLElement>('.ov-info')?.offsetHeight ?? 0))
       const next = { news: band('news')?.offsetHeight ?? 0, sec: band('sec')?.offsetHeight ?? 0 }
       setHs(prev => (prev.news === next.news && prev.sec === next.sec ? prev : next))
     }
@@ -183,7 +182,7 @@ export function OverviewView(p: Props) {
     ro.observe(el)
     BANDS.forEach(b => { const n = band(b.key); if (n) ro.observe(n) })
     return () => ro.disconnect()
-  }, [news.data, news.failed, p.isAuth, p.isOwner, digestFresh])
+  }, [news.data, news.failed, p.isAuth, p.isOwner, info.data])
 
   const sized = (k: BandKey) => stored[k] != null && hs[k] > 0
   const anyFixed = BANDS.some(b => sized(b.key))
@@ -250,6 +249,7 @@ export function OverviewView(p: Props) {
       className={`ov${p.chatButton ? ' ov-chat-clear' : ''}${p.isOwner ? ' ov-has-secure' : ''}`}
       style={Object.keys(rootStyle).length ? rootStyle as CSSProperties : undefined}
     >
+      {p.isAuth && <OverviewBriefing data={info.data} />}
       <div className={`ov-band ov-top${p.isAuth ? '' : ' ov-top-2'}`}>
         <Panel title="Today" count={p.ready ? (left ? `${left} left` : today_.length ? 'all done' : '') : ''} onOpen={p.onOpenTasks} className="ov-today">
           {!p.ready ? <Loading rows={6} /> : items.length === 0 ? (
@@ -353,11 +353,10 @@ export function OverviewView(p: Props) {
         )}
       </div>
 
-      {p.isAuth && (digestFresh || !(news.data && news.data.length === 0)) && (
+      {p.isAuth && !(news.data && news.data.length === 0) && (
         <div className={`ov-band ov-newsband${heights.news != null ? ' ov-fixed' : ''}`}>
-          <Panel title="News" count={digestFresh ? `AI summary · ${timeAgo(digestFresh.generated_at)}` : ''} onOpen={p.onOpenNews} className="ov-news">
-            {digestFresh ? <DigestBody digest={digestFresh} />
-              : news.failed && !news.data ? <p className="ov-quiet">News is unavailable right now.</p>
+          <Panel title="News" onOpen={p.onOpenNews} className="ov-news">
+            {news.failed && !news.data ? <p className="ov-quiet">News is unavailable right now.</p>
               : !news.data ? <Loading rows={3} />
               : (
                 <div className="ov-newscols">
@@ -370,12 +369,13 @@ export function OverviewView(p: Props) {
                       <ul className="ov-list">
                         {items.map(n => (
                           <li key={n.link}>
-                            <a className="ov-mailrow ov-newsrow" href={n.link} target="_blank" rel="noopener noreferrer">
-                              <span className="ov-mailbody">
-                                <span className="ov-newstitle">{n.title}</span>
-                                <span className="ov-meta">{[n.source ?? n.author, n.published && timeAgo(n.published)].filter(Boolean).join(' · ')}</span>
-                              </span>
-                            </a>
+                            <a
+                              className="ov-newsrow"
+                              href={n.link}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title={[n.source ?? n.author, n.published && timeAgo(n.published)].filter(Boolean).join(' · ')}
+                            >{n.title}</a>
                           </li>
                         ))}
                       </ul>

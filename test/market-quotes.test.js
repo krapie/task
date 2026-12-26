@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { QUOTES, fetchQuotes, parseChart, quotesPrompt } from '../server/market-quotes.js'
+import { QUOTES, fetchQuotes, parseChart } from '../server/market-quotes.js'
 
 const chart = (closes, start = 1766534400) => ({ chart: { result: [{ timestamp: closes.map((_, i) => start + i * 86400), indicators: { quote: [{ close: closes }] } }] } })
 
@@ -24,11 +24,4 @@ test('fetchQuotes asks Yahoo for every symbol and leaves out the ones that fail'
   assert.deepEqual(asked.sort(), QUOTES.map((q) => q.symbol).sort())
   assert.deepEqual(out.map((q) => q.id), QUOTES.map((q) => q.id).filter((id) => id !== 'vix' && id !== 'sox'))
   assert.deepEqual(out[0], { id: 'sp500', name: 'S&P 500', kind: 'pct', last: 11, prev: 10, date: '2025-12-25' })
-})
-
-test('quotesPrompt writes a percent change, or points for a yield', () => {
-  assert.equal(quotesPrompt([
-    { name: 'KOSPI', kind: 'pct', last: 99, prev: 100, date: '2026-12-24' },
-    { name: 'US 10Y', kind: 'pt', last: 5.03, prev: 5, date: '2026-12-24' },
-  ]), 'KOSPI 99 (-1%, 2026-12-24)\nUS 10Y 5.03 (+0.03pt, 2026-12-24)')
 })

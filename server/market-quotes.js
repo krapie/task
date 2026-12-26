@@ -1,7 +1,7 @@
-// Market numbers for the news summary: the last close (or the live price while a market is open) and the one
-// before it, for a few indexes, from the Yahoo Finance chart API (no key, the same source the Personal assistant's
-// market_quotes tool uses). The summary shows them as they are and the model reads them as context; it never
-// writes a number of its own. One failing symbol is left out; all failing gives an empty list, never an error.
+// Market numbers for the Overview's info line (briefing.js): the last close (or the live price while a market is
+// open) and the one before it, for a few indexes, from the Yahoo Finance chart API (no key, the same source the
+// Personal assistant's market_quotes tool uses). One failing symbol is left out; all failing gives an empty list,
+// never an error.
 
 const UA = 'Mozilla/5.0 (compatible; task-app/1.0)'
 const TIMEOUT_MS = 8000
@@ -50,13 +50,4 @@ export async function fetchQuotes({ fetchImpl = fetch } = {}) {
     }
   }))
   return out.filter(Boolean)
-}
-
-// "S&P 500 7430.93 (+0.71%, 2026-12-24)" lines for the model.
-export function quotesPrompt(quotes) {
-  return quotes.map((q) => {
-    const d = q.last - q.prev
-    const change = q.kind === 'pt' ? `${d >= 0 ? '+' : ''}${round(d)}pt` : `${d >= 0 ? '+' : ''}${round((d / q.prev) * 100)}%`
-    return `${q.name} ${q.last} (${change}, ${q.date})`
-  }).join('\n')
 }
