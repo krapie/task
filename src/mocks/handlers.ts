@@ -462,6 +462,15 @@ const DIGEST_V2 = {
           "title": "Roblox to pay $75M to settle Texas child safety lawsuit",
           "source": "TechCrunch",
           "publishers": 1
+        },
+        {
+          "text": "AI 연구자들이 안전 우려로 잇따라 퇴사하며 규제 요구가 커졌다.",
+          "impact": "medium",
+          "assets": [],
+          "link": "https://techcrunch.com/mock-ai-safety",
+          "title": "AI researchers quit over safety concerns (mock)",
+          "source": "TechCrunch",
+          "publishers": 1
         }
       ]
     },
@@ -507,6 +516,21 @@ const DIGEST_V2 = {
           "title": "“왕창 물린 채 해 넘어가네요”…증권가는 내년 코스피 전망 슬그머니 낮춰",
           "source": "매일경제",
           "publishers": 1
+        },
+        {
+          "text": "엔비디아가 차세대 AI 칩 출하 일정을 앞당긴다고 밝혔다.",
+          "impact": "medium",
+          "assets": [
+            {
+              "asset": "semis",
+              "name": "Semis",
+              "direction": "up"
+            }
+          ],
+          "link": "https://www.cnbc.com/mock-nvidia",
+          "title": "Nvidia pulls forward next AI chip (mock)",
+          "source": "CNBC",
+          "publishers": 1
         }
       ]
     },
@@ -540,6 +564,15 @@ const DIGEST_V2 = {
           "title": "영하 16도 강추위, 내일까지 전국 덮친다",
           "source": "조선일보",
           "publishers": 2
+        },
+        {
+          "text": "내년 1월부터 대출 규제가 수도권 전역으로 확대된다.",
+          "impact": "medium",
+          "assets": [],
+          "link": "https://www.mk.co.kr/mock-loan",
+          "title": "수도권 대출 규제 확대 (mock)",
+          "source": "매일경제",
+          "publishers": 1
         }
       ]
     }

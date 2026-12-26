@@ -37,7 +37,7 @@ test('inputHash does not depend on order, and changes with the set', () => {
 const item = (ids, extra = {}) => ({ ids, text: ' 일이 있었다. ', impact: 'high', assets: [], ...extra })
 
 test('parseDigest keeps high and medium items tied to real stories, in the area order, and stores a quiet day', () => {
-  const items = [story(1, 'tech', 1), story(2, 'finance', 2), story(3, 'korea', 3), story(4, 'finance', 4), story(5, 'tech', 5)]
+  const items = [story(1, 'tech', 1), story(2, 'finance', 2), story(3, 'korea', 3), story(4, 'finance', 4), story(5, 'tech', 5), story(6, 'korea', 6), story(7, 'korea', 7)]
   const quotes = [{ id: 'sp500', name: 'S&P 500', kind: 'pct', last: 1, prev: 1, date: '2026-12-23' }]
   const ok = parseDigest({
     tech: [item([1, 4]), item([9]), item([5], { impact: 'low' })],
@@ -46,7 +46,7 @@ test('parseDigest keeps high and medium items tied to real stories, in the area 
       item([1]), // already used by tech
       item([4], { text: 'x'.repeat(201) }),
     ],
-    korea: [item([3]), item([4], { impact: 'medium' }), item([5]), item([2, 3])],
+    korea: [item([3]), item([4], { impact: 'medium' }), item([5]), item([2, 3]), item([6]), item([7])],
   }, items, quotes)
   assert.equal(ok.v, 2)
   assert.equal('tone' in ok, false)
@@ -55,7 +55,7 @@ test('parseDigest keeps high and medium items tied to real stories, in the area 
   assert.deepEqual(ok.sections[0].items, [{ text: '일이 있었다.', impact: 'high', assets: [], link: 'https://e.test/1', title: 'Story 1', source: 'S', publishers: 2 }])
   assert.deepEqual(ok.sections[1].items.map((x) => x.link), ['https://e.test/2']) // story 1 is taken, the long text dropped
   assert.deepEqual(ok.sections[1].items[0].assets, [{ asset: 'semis', name: 'Semis', direction: 'down' }]) // one asset at most
-  assert.deepEqual(ok.sections[2].items.map((x) => x.link), ['https://e.test/3', 'https://e.test/4', 'https://e.test/5']) // at most three
+  assert.deepEqual(ok.sections[2].items.map((x) => x.link), ['https://e.test/3', 'https://e.test/4', 'https://e.test/5', 'https://e.test/6']) // story 2 is taken; at most four
   assert.deepEqual(ok.important, []) // an older bundle maps over important
 
   const empty = { tech: [], market: [], korea: [] }
