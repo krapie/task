@@ -1,10 +1,11 @@
-import { api, STEP_UP_EVENT } from './api'
+import { api, PASSKEY_NEEDED, STEP_UP_EVENT } from './api'
 import type { AssistantChoice, AssistantConversation, AssistantEvent, AssistantFolder, AssistantProfile, AssistantSummary, AssistantTurn } from '../types'
 
 // One assistant conversation shared by the Assistant tab and the chat button
 // (bottom right): asking in either adds a turn to the same chat, streamed in
 // both places. Module state, not React state, so it survives the tab being
-// unmounted while an answer streams. Everything is dropped on lock.
+// unmounted while an answer streams. The Assistant agent's chats work locked (the plain session); the Personal
+// agent's need the passkey. A lock drops everything fetched and reloads the list without the Personal chats.
 
 // profile = the agent that answers this chat ("assistant" does things and browses, "personal" reads private data);
 // null while a new chat has not been routed yet. The two agents keep their own tools: a chat has exactly one.
@@ -107,7 +108,7 @@ export const isRemoteStreaming = (s: AssistantState) =>
   s.chat.turns[s.chat.turns.length - 1]?.state === 'streaming' && !(s.live && s.live.conversationId === s.chat.id)
 
 function syncPolling() {
-  const want = isRemoteStreaming(state) && state.chat.id != null && listeners.size > 0 && api.assets.hasToken()
+  const want = isRemoteStreaming(state) && state.chat.id != null && listeners.size > 0
   if (want && !poll) {
     poll = setInterval(() => {
       const id = state.chat.id
@@ -128,9 +129,14 @@ function syncPolling() {
   }
 }
 
+// What a locked chat cannot do (a Personal question, a switch of agent) asks for the passkey.
+export const PASSKEY_MESSAGE = 'This needs Personal, which needs your passkey. Unlock and ask again.'
+const shown = (msg: string) => (msg === PASSKEY_NEEDED ? PASSKEY_MESSAGE : msg)
+
 function failure(err: unknown) {
   const msg = err instanceof Error ? err.message : String(err)
-  if (msg === 'ASSET_SESSION_EXPIRED') api.assets.clearToken() // the views relock and call reset()
+  if (msg === PASSKEY_NEEDED) set({ error: PASSKEY_MESSAGE })
+  else if (msg === 'ASSET_SESSION_EXPIRED') api.assets.clearToken() // the views relock and call reset()
   else if (msg === 'STEP_UP_FORBIDDEN') {
     api.assets.clearToken()
     set({ error: 'This account cannot view this data' })
@@ -302,15 +308,13 @@ async function run(question: string) {
   } catch (err) {
     const msg = err instanceof Error ? err.message : ''
     if (msg === 'ASSET_SESSION_EXPIRED' || msg === 'STEP_UP_FORBIDDEN') failure(err)
-    else lost(msg)
+    else lost(shown(msg))
   } finally {
     streams.delete(stream)
     set({ live: liveOf() })
-    if (api.assets.hasToken()) {
-      void refreshList()
-      // A new chat is put into a folder a few seconds after its first answer.
-      if (base.id == null) setTimeout(() => { if (api.assets.hasToken()) void refreshList() }, 8000)
-    }
+    void refreshList()
+    // A new chat is put into a folder a few seconds after its first answer.
+    if (base.id == null) setTimeout(() => void refreshList(), 8000)
   }
 }
 
@@ -346,7 +350,7 @@ export async function remove(id: string) {
   }
 }
 
-// Locked or signed out: drop everything fetched.
+// Locked or signed out: drop everything fetched (a lock then reloads the Assistant agent's chats).
 export function reset() {
   for (const s of streams) s.controller.abort()
   streams.clear()
@@ -369,7 +373,15 @@ export const assistantStore = {
   },
 }
 
-// The step-up token went away (Lock, idle, expiry, another tab of the app): drop the chat.
+// The step-up token came or went (Unlock; Lock, expiry, another tab of the app). Locking drops the chat and everything
+// fetched, then the list comes back with the Assistant agent's chats only; unlocking adds the Personal ones. Only once
+// a view has loaded the list (signed out, nothing loads).
+let unlockedNow = api.assets.hasToken()
 window.addEventListener(STEP_UP_EVENT, () => {
-  if (!api.assets.hasToken()) reset()
+  const has = api.assets.hasToken()
+  if (has === unlockedNow) return
+  unlockedNow = has
+  const loaded = state.list !== null
+  if (!has) reset()
+  if (loaded) void refreshList()
 })

@@ -13,7 +13,7 @@ import { ActionCard, ApprovalCard, BrowserPanel, ReservationProposal, SiteConsen
 import { IntegrationsView, ReservationLine, ScheduleView } from './AssistantTools'
 import StepUpBar from './StepUpBar'
 import { Icon } from './Icons'
-import { Empty, Loading } from './Ui'
+import { Loading } from './Ui'
 import { Markdown } from './Markdown'
 import ChatChart from './ChatChart'
 import { parseChart } from '../lib/chartSpec'
@@ -67,6 +67,13 @@ export const SUGGESTIONS = [
   'Summarize my week',
   'How much did I spend this month, by category?',
   'Check my recent reservations in Naver',
+  'Add an event today at 15:00: dentist',
+]
+// Locked, only what the Assistant agent answers (the others need the passkey).
+export const LOCKED_SUGGESTIONS = [
+  'Summarize my unread emails',
+  "Summarize today's news",
+  'What is on my calendar this week?',
   'Add an event today at 15:00: dentist',
 ]
 export const PROFILE_LABELS: Record<AssistantProfile, string> = { assistant: 'Assistant', personal: 'Personal' }
@@ -337,8 +344,10 @@ interface AssistantViewProps {
 // the operator. "Assistant" does things (add events and todos, check mail, drive a browser for Coupang, Catch Table
 // and Naver, asking before it spends or submits). "Personal" reads private data (money, health, notes, the market).
 // A new chat is routed by its first question (Auto), the owner can change the agent in the chat, and each chat shows
-// a badge. The agents are not merged: the one that reads untrusted text has no private-data tool. The step-up is the
-// same as Assets and Health, so nothing is requested until unlocked and a lock drops everything fetched.
+// a badge. The agents are not merged: the one that reads untrusted text has no private-data tool. That is also why the
+// Assistant agent's chats work without the passkey (the plain session reaches its data anyway), while the Personal
+// chats, the browser, approvals and reservations need it, as Assets and Health do; a lock drops everything fetched and
+// the list comes back with the Assistant chats only.
 // The server owns each turn: leaving the page does not stop an answer, and a
 // finished market note is just another conversation here.
 // The conversation itself lives in assistantStore, shared with the chat button.
@@ -390,17 +399,17 @@ export default function AssistantView({ isAuth, initialChatId, onOpenNotes, draf
   const busy = live != null
   const mainRef = useRef<HTMLElement>(null)
   const remoteStreaming = isRemoteStreaming(store)
-  useEscToStop(unlocked && (busy || remoteStreaming), stop, mainRef) // Esc in the chat interrupts the agent; the browser panel keeps its own keys
+  useEscToStop(busy || remoteStreaming, stop, mainRef) // Esc in the chat interrupts the agent; the browser panel keeps its own keys
   // Several chats can answer at once: the list marks the ones that answer and the ones that wait for the owner.
   const { approvals, forget } = useApprovals(3000, unlocked)
   const waiting = new Set(approvals.map(a => a.conversation_id))
   const elsewhere = approvals.filter(a => a.conversation_id && a.conversation_id !== chat.id)
   const answering = !!list?.some(c => c.streaming)
   useEffect(() => {
-    if (!unlocked || !answering) return
+    if (!answering) return
     const t = setInterval(() => { if (!document.hidden) void refreshList() }, 5000)
     return () => clearInterval(t)
-  }, [unlocked, answering])
+  }, [answering])
 
   // The Browser panel opens by itself when the agent starts using the browser in an answer (once per answer: closing it
   // keeps it closed until the next answer). Not on a phone, where the panel covers the whole chat: the button opens it.
@@ -413,16 +422,20 @@ export default function AssistantView({ isAuth, initialChatId, onOpenNotes, draf
     if (!isPhone()) setBrowserOpen(true)
   }, [browserKey])
 
-  // Unlocked: load the list, and the conversation a push notification pointed at.
+  // Signed in: load the list, and the conversation a push notification pointed at. Locked, an Assistant chat opens at
+  // once; a Personal one (a routine report) is not found, so it waits for the passkey (the unlock reruns this).
   useEffect(() => {
-    if (!unlocked) return
-    void refreshList()
-    if (pendingOpen.current) {
-      const id = pendingOpen.current
-      pendingOpen.current = null
-      void open(id)
-    }
-  }, [unlocked])
+    if (!isAuth) return
+    if (list === null) void refreshList()
+    const id = pendingOpen.current
+    if (!id) return
+    if (unlocked) { pendingOpen.current = null; void open(id); return }
+    api.assistant.get(id).then(
+      () => { if (pendingOpen.current === id && !api.assets.hasToken()) { pendingOpen.current = null; void open(id) } },
+      () => { if (pendingOpen.current === id) setStoreError('This chat needs your passkey. Unlock to open it.') },
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuth, unlocked])
 
   // A draft from the Notes tab ("Ask about this note") starts the composer.
   useEffect(() => {
@@ -464,7 +477,7 @@ export default function AssistantView({ isAuth, initialChatId, onOpenNotes, draf
       openIt(target.id)
       return true
     },
-  }, () => vocabFromTitles(voiceNav.current.list.map(c => c.title)), unlocked && tool === 'chat')
+  }, () => vocabFromTitles(voiceNav.current.list.map(c => c.title)), tool === 'chat')
   const openChat = (id: string) => { setSidebar(false); setTool('chat'); void open(id) }
   const newChat = () => { startNew(); setSidebar(false); setTool('chat'); setInput('') }
   const removeChat = async (c: AssistantSummary) => {
@@ -560,18 +573,15 @@ export default function AssistantView({ isAuth, initialChatId, onOpenNotes, draf
   ].filter(g => g.items.length > 0)
   const currentFolder: AssistantFolder = list?.find(c => c.id === chat.id)?.folder ?? 'other'
 
-  const composer = <><Composer placeholder={profile === 'assistant' ? 'Ask me to do something: add an event, check mail, book a table' : profile === 'personal' ? 'Ask about your money, health, notes or the market' : 'Ask me to do something, or about your money, health, notes'} value={input} onChange={setInput} onSubmit={() => send(input)} onStop={stop} busy={busy || remoteStreaming} voice={voiceSupported() ? <VoiceButton state={voice.state} failed={voice.failed} buttonRef={voice.button} onStart={() => void voice.start()} onStop={voice.stop} onUnmute={voice.unmute} /> : undefined} /><VoiceStatus state={voice.state} message={voice.message} /></>
+  const composer = <><Composer placeholder={profile === 'assistant' || (!profile && !unlocked) ? 'Ask me to do something: add an event, check mail, book a table' : profile === 'personal' ? 'Ask about your money, health, notes or the market' : 'Ask me to do something, or about your money, health, notes'} value={input} onChange={setInput} onSubmit={() => send(input)} onStop={stop} busy={busy || remoteStreaming} voice={voiceSupported() ? <VoiceButton state={voice.state} failed={voice.failed} buttonRef={voice.button} onStart={() => void voice.start()} onStop={voice.stop} onUnmute={voice.unmute} /> : undefined} /><VoiceStatus state={voice.state} message={voice.message} /></>
 
   return (
     <div className="assistant-view">
-      <StepUpBar unlocked={unlocked} busy={unlocking} remaining={remaining} masked={masked} onToggleMask={() => setMasked(m => !m)} onUnlock={unlock} onLock={lock} />
+      <StepUpBar unlocked={unlocked} busy={unlocking} remaining={remaining} masked={masked} onToggleMask={() => setMasked(m => !m)} onUnlock={unlock} onLock={lock} locked={{ chip: 'Personal is locked', unlock: 'Unlock with passkey' }} />
       {error && <p className="assets-error" onClick={() => setStoreError(null)}>{error}</p>}
-      {!unlocked ? (
-        <Empty icon="assistant" title="Assistant is locked" hint="Unlock with your passkey. One chat list, two agents: Assistant adds events and todos, checks mail and uses a browser; Personal answers about money, health, notes and the market, and holds the Tuesday market note." />
-      ) : (
-        <div ref={splitRef} className={`split-view as-split${sidebar ? ' as-sidebar-open' : ''}${sbHidden ? ' as-collapsed' : ''}${dragging ? ' as-dragging' : ''}${brDragging ? ' br-dragging' : ''}${showBrowser ? ' as-br-open' : ''}${masked ? ' as-masked' : ''}`} style={{ '--as-sidebar-w': `${sbWidth}px`, '--br-w': `${brEff}px` } as CSSProperties}>
+      <div ref={splitRef} className={`split-view as-split${sidebar ? ' as-sidebar-open' : ''}${sbHidden ? ' as-collapsed' : ''}${dragging ? ' as-dragging' : ''}${brDragging ? ' br-dragging' : ''}${showBrowser ? ' as-br-open' : ''}${masked ? ' as-masked' : ''}`} style={{ '--as-sidebar-w': `${sbWidth}px`, '--br-w': `${brEff}px` } as CSSProperties}>
           <aside className="split-sidebar as-sidebar" aria-label="Conversations">
-            <ReservationLine onOpen={() => { setTool('schedule'); setSidebar(false) }} />
+            {unlocked && <ReservationLine onOpen={() => { setTool('schedule'); setSidebar(false) }} />}
             <div className="as-sidebar-actions">
               <button className="btn-ghost btn-sm" onClick={newChat}><Icon name="plus" size={14} /> New chat</button>
               <button className="btn-ghost btn-sm" onClick={onOpenNotes} title="Your notes, which the Personal agent searches and can propose changes to"><Icon name="note" size={14} /> Notes</button>
@@ -631,18 +641,18 @@ export default function AssistantView({ isAuth, initialChatId, onOpenNotes, draf
                   className="as-move-select"
                   value={chat.id ? (chat.profile ?? '') : choice}
                   onChange={e => (chat.id ? void setChatProfile(e.target.value as AssistantProfile) : setChoice(e.target.value as AssistantChoice))}
-                  disabled={busy || remoteStreaming}
+                  disabled={busy || remoteStreaming || (!unlocked && !!chat.id)}
                   aria-label="Agent"
-                  title={chat.id ? 'Hand this chat to the other agent. The new agent only remembers what it answered itself, so private data never reaches the one that reads mail and the web.' : 'Auto picks the agent from your first question'}
+                  title={!unlocked ? 'Personal and handing a chat to the other agent need your passkey' : chat.id ? 'Hand this chat to the other agent. The new agent only remembers what it answered itself, so private data never reaches the one that reads mail and the web.' : 'Auto picks the agent from your first question'}
                 >
                   {chat.id ? (chat.profile ? null : <option value="" disabled>Choosing…</option>) : <option value="auto">Auto</option>}
                   <option value="assistant">Assistant</option>
-                  <option value="personal">Personal</option>
+                  <option value="personal" disabled={!unlocked}>{unlocked ? 'Personal' : 'Personal (passkey)'}</option>
                 </select>
               </label>
-              <button className={`icon-btn${tool === 'integrations' ? ' icon-btn-active' : ''}`} onClick={() => toggleTool('integrations')} aria-label="Integrations" aria-pressed={tool === 'integrations'} title="Sites the assistant's browser may use, and their sign-in"><Icon name="integrations" /></button>
-              <button className={`icon-btn${tool === 'schedule' ? ' icon-btn-active' : ''}`} onClick={() => toggleTool('schedule')} aria-label="Schedule" aria-pressed={tool === 'schedule'} title="Reservations the assistant runs when a shop opens"><Icon name="calendar" /></button>
-              {chat.profile === 'assistant' && (
+              {unlocked && <button className={`icon-btn${tool === 'integrations' ? ' icon-btn-active' : ''}`} onClick={() => toggleTool('integrations')} aria-label="Integrations" aria-pressed={tool === 'integrations'} title="Sites the assistant's browser may use, and their sign-in"><Icon name="integrations" /></button>}
+              {unlocked && <button className={`icon-btn${tool === 'schedule' ? ' icon-btn-active' : ''}`} onClick={() => toggleTool('schedule')} aria-label="Schedule" aria-pressed={tool === 'schedule'} title="Reservations the assistant runs when a shop opens"><Icon name="calendar" /></button>}
+              {unlocked && chat.profile === 'assistant' && (
                 <button className={`icon-btn${browserOpen ? ' icon-btn-active' : ''}`} onClick={() => setBrowserOpen(o => !o)} aria-label="Browser" aria-pressed={browserOpen} title="The assistant's browser: watch it, sign in, take over"><Icon name="globe" /></button>
               )}
               {chat.id && (
@@ -661,7 +671,7 @@ export default function AssistantView({ isAuth, initialChatId, onOpenNotes, draf
                 <span className="as-meta">Open</span>
               </button>
             ))}
-            {tool !== 'chat' ? (
+            {tool !== 'chat' && unlocked ? (
               <div className="as-scroll as-tool">
                 <div className="as-tool-head">
                   <h2>{tool === 'integrations' ? 'Integrations' : 'Schedule'}</h2>
@@ -674,22 +684,24 @@ export default function AssistantView({ isAuth, initialChatId, onOpenNotes, draf
             ) : chat.turns.length === 0 && queued.length === 0 ? (
               <div className="as-empty">
                 <Icon name="assistant" size={28} className="empty-icon" />
-                <h1>{profile === 'assistant' ? 'What should I do?' : profile === 'personal' ? 'What do you want to know?' : 'How can I help?'}</h1>
-                <p className="as-meta">{profile === 'assistant'
+                <h1>{profile === 'assistant' || (!profile && !unlocked) ? 'What should I do?' : profile === 'personal' ? 'What do you want to know?' : 'How can I help?'}</h1>
+                <p className="as-meta">{!unlocked && profile !== 'personal'
+                  ? 'I add events, todos and tasks, check your mail and answer about your calendar, without your passkey. Unlock for Personal (money, health, notes, the market), the browser and approvals.'
+                  : profile === 'assistant'
                   ? 'I add events, todos and tasks, check your mail, and use a browser for the sites you listed. I ask before I spend, book or submit anything.'
                   : profile === 'personal'
                     ? 'Spending and assets, health, your notes and the market. Read-only: I never change anything (use Assistant for that).'
                     : 'Ask me to do something (events, todos, mail, a browser) or about your money, health, notes and the market. The question picks the agent; you can change it in the chat.'}</p>
                 <div className="as-empty-composer">{composer}</div>
                 <div className="as-suggestions">
-                  {SUGGESTIONS.map(s => <button key={s} className="as-suggestion" onClick={() => send(s)}>{s}</button>)}
+                  {(unlocked ? SUGGESTIONS : LOCKED_SUGGESTIONS).map(s => <button key={s} className="as-suggestion" onClick={() => send(s)}>{s}</button>)}
                 </div>
               </div>
             ) : (
               <>
                 <div className="as-scroll" ref={scrollRef}>
                   <ol className="as-thread">
-                    {chat.turns.map(t => <TurnView key={t.id} turn={t} onOpenBrowser={chat.profile === 'assistant' ? () => setBrowserOpen(true) : undefined} />)}
+                    {chat.turns.map(t => <TurnView key={t.id} turn={t} onOpenBrowser={unlocked && chat.profile === 'assistant' ? () => setBrowserOpen(true) : undefined} />)}
                     <QueuedPrompts items={queued} />
                   </ol>
                 </div>
@@ -700,7 +712,7 @@ export default function AssistantView({ isAuth, initialChatId, onOpenNotes, draf
               </>
             )}
           </section>
-          {showBrowser && (
+          {showBrowser && unlocked && (
             <>
               <div
                 className="br-resizer"
@@ -717,8 +729,7 @@ export default function AssistantView({ isAuth, initialChatId, onOpenNotes, draf
               <BrowserPanel session={chat.profile === 'assistant' ? browserSessionOf(chat) : 'main'} onClose={() => { setBrowserOpen(false); setBrowserForced(false) }} wide={brWide} canToggle={canToggleBr} onToggleWide={toggleBrWide} />
             </>
           )}
-        </div>
-      )}
+      </div>
     </div>
   )
 }

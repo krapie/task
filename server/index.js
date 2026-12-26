@@ -469,6 +469,24 @@ async function stepUpAuth(req, res, next) {
 }
 const assetAuth = stepUpAuth
 
+// The Assistant agent's chats: the owner's plain session is enough (locked), the step-up token opens both agents.
+// That agent has no private-data tool (finance, health, notes, SQL); what it reads, mail and the Task app, the plain
+// session reads anyway. Locked, the operator gets X-Access: assistant and keeps the caller to the Assistant agent's own
+// chats (apps/operator/src/access.js); the Personal agent, the live browser, approvals and reservations stay behind
+// stepUpAuth. Owner-only either way (STEP_UP_USERS).
+async function assistantChatAuth(req, res, next) {
+  res.set('Cache-Control', 'no-store')
+  const payload = await verifyToken(req)
+  if (!payload) return res.status(401).json({ error: 'Unauthorized' })
+  if (!STEP_UP_USERS.has(payload.preferred_username)) {
+    await audit('step_up_denied', req)
+    return res.status(403).json({ error: 'Forbidden' })
+  }
+  req.user = { username: payload.preferred_username, sub: payload.sub }
+  req.assistantLocked = !(payload.step_up === true && payload.amr?.includes('hwk'))
+  next()
+}
+
 // ── Health (Apple Health summary) ──────────────────────────────────────
 // Reads ONE view, hk_task_summary, in the health DB on store-postgres as role
 // health_task, which can read nothing else (no raw samples, no GPS routes).
@@ -1894,16 +1912,22 @@ app.get('/api/news/sources', (req, res) => {
 })
 
 // ── Assistant (operator "personal" profile) ─────────────────────────────
-// Same trust boundary as Assets and Health: the assistant reads both, so every
-// route needs the passkey step-up token (and a STEP_UP_USERS account). The
-// operator trusts this service via PERSONAL_TOKEN and is told who is asking
-// in X-User; it keeps the conversations under "personal:<user>".
+// Two trust levels (assistantChatAuth above): the chats of the Assistant agent need the owner's session, the
+// Personal agent (it reads Assets and Health), the browser, approvals and reservations need the passkey step-up
+// token. The operator trusts this service via PERSONAL_TOKEN and is told who is asking in X-User and how (X-Access);
+// it keeps the conversations under "assistant:<user>" and "personal:<user>".
 async function operatorFetch(req, path, init = {}, signal) {
-  return fetch(`${OPERATOR_URL}/personal${path}`, {
+  const r = await fetch(`${OPERATOR_URL}/personal${path}`, {
     ...init,
     signal,
-    headers: { Authorization: `Bearer ${PERSONAL_TOKEN}`, 'X-User': req.user.username, 'X-Profile': assistantProfile(req), 'Content-Type': 'application/json', ...(req.browserSession ? { 'X-Browser-Session': req.browserSession } : {}), ...init.headers },
+    headers: { Authorization: `Bearer ${PERSONAL_TOKEN}`, 'X-User': req.user.username, 'X-Profile': assistantProfile(req), 'Content-Type': 'application/json', ...(req.assistantLocked ? { 'X-Access': 'assistant' } : {}), ...(req.browserSession ? { 'X-Browser-Session': req.browserSession } : {}), ...init.headers },
   })
+  // An operator that does not know X-Access would answer a locked call with both agents' chats: refuse its answer.
+  if (req.assistantLocked && r.headers.get('x-access-enforced') !== 'assistant') {
+    r.body?.destroy?.()
+    throw new Error('operator does not enforce the locked access')
+  }
+  return r
 }
 
 // The browser routes name a tab with ?session= (browser-session.js).
@@ -1935,7 +1959,7 @@ async function assistantJson(req, res, path, init = {}) {
 // POST {conversation_id?, question} → text/event-stream, passed through.
 // If the browser leaves, only the stream is dropped: the operator keeps the turn
 // running and saved, so the conversation shows the answer when you come back.
-app.post('/api/assistant/chat', stepUpAuth, async (req, res) => {
+app.post('/api/assistant/chat', assistantChatAuth, async (req, res) => {
   if (!PERSONAL_TOKEN) return res.status(503).json({ error: 'Assistant not configured' })
   const abort = new AbortController()
   res.on('close', () => abort.abort())
@@ -1954,7 +1978,7 @@ app.post('/api/assistant/chat', stepUpAuth, async (req, res) => {
     else res.end()
   }
 })
-app.post('/api/assistant/chat/stop', stepUpAuth, (req, res) =>
+app.post('/api/assistant/chat/stop', assistantChatAuth, (req, res) =>
   assistantJson(req, res, '/chat/stop', { method: 'POST', body: JSON.stringify({ turn_id: req.body?.turn_id }) }))
 // Voice: the owner's utterances go to the mic service (speech to text and the dictation keywords) and its actions come
 // back. Same passkey boundary as the chat; nothing about what was said is logged or audited (server/voice.js).
@@ -1969,14 +1993,14 @@ const voiceRoute = async (kind, req, res) => {
     res.status(503).json({ error: UNAVAILABLE })
   }
 }
-app.post('/api/assistant/mic/utterance', stepUpAuth, express.raw({ type: () => true, limit: MAX_AUDIO_BYTES }), (req, res) => voiceRoute('utterance', req, res))
-app.post('/api/assistant/mic/:kind(session|tick|control)', stepUpAuth, (req, res) => voiceRoute(req.params.kind, req, res))
-app.get('/api/assistant/conversations', stepUpAuth, (req, res) => assistantJson(req, res, '/conversations'))
-app.get('/api/assistant/conversations/:id', stepUpAuth, (req, res) =>
+app.post('/api/assistant/mic/utterance', assistantChatAuth, express.raw({ type: () => true, limit: MAX_AUDIO_BYTES }), (req, res) => voiceRoute('utterance', req, res))
+app.post('/api/assistant/mic/:kind(session|tick|control)', assistantChatAuth, (req, res) => voiceRoute(req.params.kind, req, res))
+app.get('/api/assistant/conversations', assistantChatAuth, (req, res) => assistantJson(req, res, '/conversations'))
+app.get('/api/assistant/conversations/:id', assistantChatAuth, (req, res) =>
   assistantJson(req, res, `/conversations/${encodeURIComponent(req.params.id)}`))
-app.patch('/api/assistant/conversations/:id', stepUpAuth, (req, res) =>
+app.patch('/api/assistant/conversations/:id', assistantChatAuth, (req, res) =>
   assistantJson(req, res, `/conversations/${encodeURIComponent(req.params.id)}`, { method: 'PATCH', body: JSON.stringify({ title: req.body?.title, folder: req.body?.folder, profile: req.body?.profile }) }))
-app.delete('/api/assistant/conversations/:id', stepUpAuth, (req, res) =>
+app.delete('/api/assistant/conversations/:id', assistantChatAuth, (req, res) =>
   assistantJson(req, res, `/conversations/${encodeURIComponent(req.params.id)}`, { method: 'DELETE' }))
 
 // Approvals and the live browser of the assistant profile (docs/apps/browser-agent.md). Same passkey boundary as chats.
@@ -2051,7 +2075,7 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 
 // Add, change and delete events, todos, day tasks, routines and goals, each undoable from the chat card
 // (server/assistant-writes.js).
-registerAssistantWrites(app, { pool, audit, operatorAuth, stepUpAuth })
+registerAssistantWrites(app, { pool, audit, operatorAuth, undoAuth: assistantChatAuth })
 
 // ── Sites of the assistant's browser ────────────────────────────────────────────────────────────
 // The owner manages the list in the Browser panel (passkey step-up). Every change is pushed as the full allowed-domain list

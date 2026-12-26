@@ -377,7 +377,7 @@ export async function listGoals(pool) {
 
 const PATH_KIND = { events: 'event', todos: 'todo', additions: 'task', routines: 'routine', 'goal-categories': 'goal_category', 'goal-items': 'goal_item' }
 
-export function registerAssistantWrites(app, { pool, audit, operatorAuth, stepUpAuth }) {
+export function registerAssistantWrites(app, { pool, audit, operatorAuth, undoAuth }) {
   const run = (fn) => async (req, res) => {
     try {
       res.json(await fn(req))
@@ -423,7 +423,8 @@ export function registerAssistantWrites(app, { pool, audit, operatorAuth, stepUp
     return out
   }))
 
-  app.post('/api/assistant/changes/:id/undo', stepUpAuth, run(async (req) => {
+  // Undo of an Assistant change: the owner's session is enough, like the Task app's own routes (the change is in it).
+  app.post('/api/assistant/changes/:id/undo', undoAuth, run(async (req) => {
     const out = await undoChange(pool, req.params.id)
     await audit(`assistant_undo_${out.kind}_${out.op}:${out.id}`, req)
     return out

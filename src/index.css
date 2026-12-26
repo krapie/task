@@ -4143,7 +4143,7 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, [tabindex]
 .as-fab-earlier { display: block; margin-bottom: var(--kp-space-2); background: none; border: none; padding: 0; cursor: pointer; text-decoration: underline; }
 .as-fab-form { display: flex; gap: var(--kp-space-2); align-items: center; padding-top: var(--kp-space-2); border-top: 1px solid var(--kp-border-faint); }
 .as-fab-form .field-input { flex: 1; padding: 6px 10px; font-size: var(--kp-text-sm); }
-.as-fab-locked { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--kp-space-3); text-align: center; padding: var(--kp-space-4); }
+.as-fab-error { flex-shrink: 0; margin: var(--kp-space-2) 0 0; font-size: var(--kp-text-sm); }
 /* Phones: no chat button (the Assistant tab is in the bottom bar). */
 @media (max-width: 600px) {
   .as-fab, .as-fab-panel { display: none; }

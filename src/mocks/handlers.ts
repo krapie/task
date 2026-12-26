@@ -205,11 +205,20 @@ const watches: ReservationWatch[] = [
 const mockRoute = (q: string): 'assistant' | 'personal' =>
   /mail|inbox|reply|event|todo|remind|book|reserve|order|table|cancellation|coupang|쿠팡|메일|일정|예약|주문|빈자리|로그인|sign in|site|사이트/i.test(q) && !/spend|spent|sleep|health|stock|market|note|지출|건강|자산/i.test(q) ? 'assistant' : 'personal'
 
+// Locked (the plain session, like task-api + operator access.js): only the Assistant agent's chats; a plainly private
+// question or a Personal choice answers 423.
+const PRIVATE = /spend|spent|sleep|health|stock|market|note|지출|건강|자산/i
+const NEEDS_PASSKEY = () => HttpResponse.json({ error: 'This needs your passkey', needs: 'passkey' }, { status: 423 })
+const reachable = (request: Request) => (c: MockConv) => unlocked(request) || c.profile === 'assistant'
+
 function assistantChat({ request }: { request: Request }) {
   return request.json().then((b) => {
     const { question = '', profile: hint, conversation_id } = b as { question?: string; profile?: string; conversation_id?: string }
-    let conv = conversation_id ? convs.find((c) => c.id === conversation_id) : undefined
-    const profile = conv?.profile ?? (hint === 'assistant' || hint === 'personal' ? hint : mockRoute(question))
+    let conv = conversation_id ? convs.filter(reachable(request)).find((c) => c.id === conversation_id) : undefined
+    if (conversation_id && !conv) return HttpResponse.json({ error: 'conversation not found' }, { status: 404 })
+    const locked = !unlocked(request)
+    if (!conv && locked && (hint === 'personal' || (!hint && PRIVATE.test(question) && mockRoute(question) === 'personal'))) return NEEDS_PASSKEY()
+    const profile = conv?.profile ?? (hint === 'assistant' || hint === 'personal' ? hint : locked ? 'assistant' : mockRoute(question))
     const convId = conv?.id ?? `00000000-0000-4000-8000-${uid().padEnd(12, '0').slice(0, 12)}`
     if (!conv) {
       conv = { id: convId, profile, title: question.slice(0, 80), folder: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), turns: [] }
@@ -640,23 +649,24 @@ export const handlers: HttpHandler[] = [
     undone.add(String(params.id))
     return HttpResponse.json({ undone: true })
   }),
-  http.get('/api/assistant/conversations', async () =>
-    ok({ conversations: [...convs].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).map((c) => ({ id: c.id, profile: c.profile, title: c.title, folder: c.folder, created_at: c.created_at, updated_at: c.updated_at, turns: c.turns.length, streaming: c.turns.some((t) => t.state === 'streaming') })) })),
-  http.get('/api/assistant/conversations/:id', async ({ params }) => {
-    const c = convs.find((x) => x.id === params.id)
+  http.get('/api/assistant/conversations', async ({ request }) =>
+    ok({ conversations: convs.filter(reachable(request)).sort((a, b) => b.updated_at.localeCompare(a.updated_at)).map((c) => ({ id: c.id, profile: c.profile, title: c.title, folder: c.folder, created_at: c.created_at, updated_at: c.updated_at, turns: c.turns.length, streaming: c.turns.some((t) => t.state === 'streaming') })) })),
+  http.get('/api/assistant/conversations/:id', async ({ params, request }) => {
+    const c = convs.filter(reachable(request)).find((x) => x.id === params.id)
     return c ? ok(c) : HttpResponse.json({ error: 'not found' }, { status: 404 })
   }),
   http.patch('/api/assistant/conversations/:id', async ({ request, params }) => {
-    const c = convs.find((x) => x.id === params.id)
-    if (!c) return HttpResponse.json({ error: 'conversation not found' }, { status: 400 })
+    const c = convs.filter(reachable(request)).find((x) => x.id === params.id)
+    if (!c) return HttpResponse.json({ error: 'conversation not found' }, { status: 404 })
     const b = (await request.json()) as { title?: string; folder?: string; profile?: string }
+    if (b.profile !== undefined && !unlocked(request)) return NEEDS_PASSKEY()
     if (b.title) c.title = b.title
     if (b.folder) c.folder = b.folder
     if (b.profile === 'assistant' || b.profile === 'personal') c.profile = b.profile
     return new HttpResponse(null, { status: 204 })
   }),
-  http.delete('/api/assistant/conversations/:id', async ({ params }) => {
-    const i = convs.findIndex((x) => x.id === params.id)
+  http.delete('/api/assistant/conversations/:id', async ({ params, request }) => {
+    const i = convs.findIndex((x) => x.id === params.id && reachable(request)(x))
     if (i >= 0) convs.splice(i, 1)
     return new HttpResponse(null, { status: 204 })
   }),

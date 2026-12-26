@@ -1,15 +1,15 @@
 // The assistant, minimised to a chat button at the bottom right of every tab
 // but its own. It opens a small panel with the open conversation: asking here
 // adds a turn to the same chat (streamed in both places), and the Assistant
-// tab picks up exactly where this left off. Same passkey lock as the tab.
+// tab picks up exactly where this left off. Same lock as the tab: Assistant chats without the passkey, Personal and approvals with it.
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { useStepUp } from '../lib/useStepUp'
 import { useEscToStop } from '../lib/useEscToStop'
-import { ask, assistantStore, isRemoteStreaming, queuedFor, startNew, stop } from '../lib/assistantStore'
+import { ask, assistantStore, isRemoteStreaming, queuedFor, refreshList, startNew, stop } from '../lib/assistantStore'
 import { useApprovals } from '../lib/useApprovals'
 import { PendingApproval } from './AssistantCards'
 import { Icon } from './Icons'
-import { ProfileBadge, QueuedPrompts, SUGGESTIONS, TurnView } from './AssistantView'
+import { LOCKED_SUGGESTIONS, ProfileBadge, QueuedPrompts, SUGGESTIONS, TurnView } from './AssistantView'
 
 // The passkey prompt leaves the page: remember that the panel was open so it is open again on return.
 // Read once and ignored after 5 minutes, so a later visit never opens it by surprise.
@@ -68,8 +68,12 @@ export default function AssistantBubble({ isAuth, onOpenTab }: { isAuth: boolean
   // A first-visit consent (browser_open waiting) is drawn at the end of the turn itself.
   const asking = last?.parts.some(p => p.kind === 'tool' && /(^|__)(request_approval|browser_open)$/.test(p.name) && !p.result)
 
-  // Also keeps the expiry lock timer running while only the button is used.
-  const { unlocked, busy: unlocking, error, unlock: doUnlock } = useStepUp('assistant', isAuth, () => setInput(''))
+  // Also keeps the expiry lock timer running while only the button is used. Locked, the panel still talks to the
+  // Assistant agent; the unlock adds Personal and approvals.
+  const { unlocked, busy: unlocking, error: unlockError, unlock: doUnlock } = useStepUp('assistant', isAuth, () => setInput(''))
+  const error = unlockError ?? s.error
+  // The store knows which agent holds the open chat from the list: load it once the panel opens.
+  useEffect(() => { if (open && isAuth && s.list === null) void refreshList() }, [open, isAuth, s.list])
   const unlock = () => { markReopen(); void doUnlock() }
   // While the panel is closed, the button's dot is what tells of a waiting approval.
   const waiting = useApprovals(3000, unlocked && !open).approvals.length > 0
@@ -164,11 +168,12 @@ export default function AssistantBubble({ isAuth, onOpenTab }: { isAuth: boolean
           <div className="as-fab-head">
             <div className="as-fab-title">
               <span className="as-fab-name">Assistant</span>
-              {unlocked && chat.turns.length > 0 && <span className="as-meta as-fab-chat" title={chat.title}>{chat.title}</span>}
-              {unlocked && chat.turns.length > 0 && <ProfileBadge profile={chat.profile} />}
+              {chat.turns.length > 0 && <span className="as-meta as-fab-chat" title={chat.title}>{chat.title}</span>}
+              {chat.turns.length > 0 && <ProfileBadge profile={chat.profile} />}
             </div>
             <div className="as-fab-actions">
-              {unlocked && (busy ? (
+              {!unlocked && <button className="btn-ghost btn-sm" onClick={unlock} disabled={unlocking} title="Personal (money, health, notes), the browser and approvals need your passkey"><Icon name="lock" size={14} /> Unlock</button>}
+              {(busy ? (
                 <button className="btn-ghost btn-sm" onClick={stop} title="Stop (Esc)"><Icon name="stop" size={14} /> Stop</button>
               ) : chat.turns.length > 0 && (
                 <button className="btn-ghost btn-sm" onClick={startNew} title="Start a new chat">New</button>
@@ -177,20 +182,14 @@ export default function AssistantBubble({ isAuth, onOpenTab }: { isAuth: boolean
               <button className="icon-btn" onClick={() => setOpen(false)} aria-label="Close" title="Close"><Icon name="close" size={16} /></button>
             </div>
           </div>
-          {!unlocked ? (
-            <div className="as-fab-locked">
-              <Icon name="lock" size={24} className="empty-icon" />
-              <p className="as-meta">The assistant reads your money, health and mail (two separate agents), so it needs your passkey.</p>
-              <button className="btn-primary btn-sm" onClick={unlock} disabled={unlocking}>Unlock with passkey</button>
-              {error && <p className="as-error">{error}</p>}
-            </div>
-          ) : (
+          {(
             <>
-              <div className="as-fab-approval"><PendingApproval hide={!!asking} /></div>
+              {unlocked && <div className="as-fab-approval"><PendingApproval hide={!!asking} /></div>}
+              {error && <p className="as-error as-fab-error">{error}</p>}
               <div className="as-fab-body" ref={bodyRef}>
                 {!last && queued.length === 0 ? (
                   <div className="as-fab-suggestions">
-                    {SUGGESTIONS.map(q => <button key={q} className="as-suggestion" onClick={() => send(q)}>{q}</button>)}
+                    {(unlocked ? SUGGESTIONS : LOCKED_SUGGESTIONS).map(q => <button key={q} className="as-suggestion" onClick={() => send(q)}>{q}</button>)}
                   </div>
                 ) : (
                   <>
@@ -212,7 +211,7 @@ export default function AssistantBubble({ isAuth, onOpenTab }: { isAuth: boolean
                   className="field-input"
                   value={input}
                   onChange={e => setInput(e.target.value)}
-                  placeholder={chat.turns.length ? 'Ask a follow-up…' : 'Ask about your tasks, money, health…'}
+                  placeholder={chat.turns.length ? 'Ask a follow-up…' : unlocked ? 'Ask about your tasks, money, health…' : 'Ask about your tasks, mail, calendar…'}
                   maxLength={2000}
                 />
                 <button className="icon-btn" type="submit" aria-label={busy ? 'Queue' : 'Ask'} title={busy ? 'Send after this answer' : 'Ask'} disabled={!input.trim()}><Icon name="send" /></button>

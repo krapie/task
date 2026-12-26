@@ -34,19 +34,20 @@ interface StepUpBarProps {
   onLock: () => void
   extra?: ReactNode // a tab's own control, before Hide
   labels?: { verified: (remaining: string) => string; show: string; hide: string; lock: string }
+  locked?: { chip: string; unlock: string } // the locked bar's words, when the tab shows something without the passkey
 }
 
 const LABELS: NonNullable<StepUpBarProps['labels']> = { verified: remaining => `Verified · ${remaining} left`, show: 'Show', hide: 'Hide', lock: 'Lock' }
 
 // Top bar of the Assets and Health tabs: a passkey button while the data is
 // hidden, the step-up countdown with Hide/Lock once it is shown.
-export default function StepUpBar({ unlocked, busy, remaining, masked, onToggleMask, onUnlock, onLock, extra, labels = LABELS }: StepUpBarProps) {
+export default function StepUpBar({ unlocked, busy, remaining, masked, onToggleMask, onUnlock, onLock, extra, labels = LABELS, locked = { chip: 'Data is hidden', unlock: 'Show with passkey' } }: StepUpBarProps) {
   if (!unlocked) {
     return (
       <div className="assets-topbar">
-        <span className="assets-status-chip"><LockIcon /> Data is hidden</span>
+        <span className="assets-status-chip"><LockIcon /> {locked.chip}</span>
         <div className="assets-topbar-actions">
-          <button className="btn-primary btn-sm" onClick={onUnlock} disabled={busy}>Show with passkey</button>
+          <button className="btn-primary btn-sm" onClick={onUnlock} disabled={busy}>{locked.unlock}</button>
         </div>
       </div>
     )

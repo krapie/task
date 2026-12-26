@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Cl
 import { api } from '../lib/api'
 import { assistantStore, TASK_DATA_CHANGED, WRITE_TOOLS } from '../lib/assistantStore'
 import { confirmDialog } from '../lib/notify'
-import { approvalForChat, approvalForTab, useApprovals } from '../lib/useApprovals'
+import { approvalForChat, approvalForTab, useApprovals, useUnlocked } from '../lib/useApprovals'
 import { Icon } from './Icons'
 import type { AssistantApproval, AssistantPart, BrowserInput, BrowserSession, BrowserSite, BrowserState, BrowserStreamEvent, ReservationInput, WatchInput } from '../types'
 
@@ -138,6 +138,7 @@ export function ApprovalCard({ part, onOpenBrowser }: { part: ToolPart; onOpenBr
   // While waiting, ask the operator which approval of THIS chat is open (the card itself only knows the tool input).
   const chatId = useSyncExternalStore(assistantStore.subscribe, () => assistantStore.get().chat.id)
   const waiting = approvalForChat(useApprovals(1500, !answered).approvals, chatId)
+  const unlocked = useUnlocked() // an approval needs the passkey, the chat itself does not
   // The buttons answer the question this card shows, never a later one of the same chat (a stopped turn leaves its card).
   const pending = waiting && (isLoginTool(part.name) ? waiting.kind === 'login' : waiting.kind !== 'login' && waiting.summary === inp?.summary) ? waiting : null
 
@@ -168,7 +169,8 @@ export function ApprovalCard({ part, onOpenBrowser }: { part: ToolPart; onOpenBr
         {answered === 'failed' && <span className="as-meta">The approval could not be applied (the browser did not answer); nothing was done</span>}
         {answered === 'no page' && <span className="as-meta">No page was open, so nothing was asked</span>}
         {answered === 'error' && <span className="as-meta">Could not ask for approval</span>}
-        {!answered && (
+        {!answered && !unlocked && <span className="as-meta">Unlock with your passkey to answer this</span>}
+        {!answered && unlocked && (
           <>
             {words.yes && <button type="button" className="btn-primary btn-sm" onClick={() => decide('approve')} disabled={busy || !pending}>{words.yes}</button>}
             <button type="button" className="btn-ghost btn-sm" onClick={() => decide('deny')} disabled={busy || !pending}>{words.no}</button>

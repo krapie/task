@@ -277,23 +277,49 @@ async function assetReqOnce<T>(method: string, path: string, body?: unknown, tok
 const noteReq = <T,>(method: string, path: string, body?: unknown, stepUpToken?: string | null): Promise<T> =>
   stepUpToken ? assetReq<T>(method, path, body, stepUpToken) : hasAssetToken() ? assetReq<T>(method, path, body) : req<T>(method, path, body)
 
-// Assistant chat: SSE from the operator's personal profile via task-api. The
-// stream is read with the step-up token, like every other step-up request.
+// The chats of the Assistant agent work without the passkey: unlocked, a chat request carries the step-up token
+// (both agents); locked, the plain session (the Assistant agent only, the server decides). What the locked session
+// cannot do answers 423, thrown as PASSKEY_NEEDED. The browser, approvals and reservations stay assetReq.
+export const PASSKEY_NEEDED = 'PASSKEY_NEEDED'
+async function chatToken(): Promise<{ token: string; stepUp: boolean }> {
+  if (hasAssetToken()) return { token: _assetToken!, stepUp: true }
+  const t = await ensureToken()
+  if (!t) throw new Error('Session expired')
+  return { token: t, stepUp: false }
+}
+async function chatReq<T>(method: string, path: string, body?: unknown): Promise<T> {
+  if (hasAssetToken()) {
+    try { return await assetReq<T>(method, path, body) } catch (err) {
+      if (err instanceof Error && err.message === 'This needs your passkey') throw new Error(PASSKEY_NEEDED)
+      throw err
+    }
+  }
+  const { token } = await chatToken()
+  const res = await fetch(`/api${path}`, { method, headers: headers(token), credentials: 'include', body: body !== undefined ? JSON.stringify(body) : undefined })
+  if (res.status === 423) throw new Error(PASSKEY_NEEDED)
+  if (res.status === 401) throw new Error('Session expired')
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: res.statusText }))
+    throw new Error((err as { error?: string }).error ?? res.statusText)
+  }
+  if (res.status === 204) return undefined as T
+  return await (res.json() as Promise<T>)
+}
+
+// Assistant chat: SSE from the operator via task-api, with the token chatToken picks.
 const tab = (session: string) => `?session=${encodeURIComponent(session)}`
 
 async function assistantChat(conversationId: string | null, question: string, onEvent: (e: AssistantEvent) => void, signal: AbortSignal, profile: AssistantChoice = 'auto'): Promise<void> {
-  if (!hasAssetToken()) {
-    clearAssetToken()
-    throw new Error('ASSET_SESSION_EXPIRED')
-  }
+  const { token, stepUp } = await chatToken()
   const res = await fetch('/api/assistant/chat', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${_assetToken}` },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify({ conversation_id: conversationId ?? undefined, question, profile: conversationId || profile === 'auto' ? undefined : profile }),
     signal,
   })
-  if (res.status === 401) { clearAssetToken(); throw new Error('ASSET_SESSION_EXPIRED') }
-  if (res.status === 403) { clearAssetToken(); throw new Error('STEP_UP_FORBIDDEN') }
+  if (res.status === 423) throw new Error(PASSKEY_NEEDED)
+  if (res.status === 401) { if (stepUp) { clearAssetToken(); throw new Error('ASSET_SESSION_EXPIRED') } throw new Error('Session expired') }
+  if (res.status === 403) { if (stepUp) clearAssetToken(); throw new Error('STEP_UP_FORBIDDEN') }
   if (!res.ok || !res.body) {
     const data = await res.json().catch(() => ({})) as { error?: string }
     throw new Error(res.status === 429 ? 'The assistant is already answering in several chats. Try again when one finishes.' : data.error ?? `HTTP ${res.status}`)
@@ -541,20 +567,17 @@ export const api = {
   },
   assistant: {
     chat: assistantChat,
-    stop: (turnId: string) => assetReq<{ stopped: boolean }>('POST', '/assistant/chat/stop', { turn_id: turnId }),
-    list: () => assetReq<{ conversations: AssistantSummary[] }>('GET', '/assistant/conversations').then(r => r.conversations),
-    get: (id: string) => assetReq<AssistantConversation>('GET', `/assistant/conversations/${id}`),
-    remove: (id: string) => assetReq<void>('DELETE', `/assistant/conversations/${id}`),
+    stop: (turnId: string) => chatReq<{ stopped: boolean }>('POST', '/assistant/chat/stop', { turn_id: turnId }),
+    list: () => chatReq<{ conversations: AssistantSummary[] }>('GET', '/assistant/conversations').then(r => r.conversations),
+    get: (id: string) => chatReq<AssistantConversation>('GET', `/assistant/conversations/${id}`),
+    remove: (id: string) => chatReq<void>('DELETE', `/assistant/conversations/${id}`),
     // Put back one change the assistant made in the Task app (an addition, a change or a deletion).
-    undoChange: (changeId: string) => assetReq<{ undone: boolean }>('POST', `/assistant/changes/${encodeURIComponent(changeId)}/undo`),
-    update: (id: string, patch: { title?: string; folder?: AssistantFolder; profile?: AssistantProfile }) => assetReq<void>('PATCH', `/assistant/conversations/${id}`, patch),
+    undoChange: (changeId: string) => chatReq<{ undone: boolean }>('POST', `/assistant/changes/${encodeURIComponent(changeId)}/undo`),
+    update: (id: string, patch: { title?: string; folder?: AssistantFolder; profile?: AssistantProfile }) => chatReq<void>('PATCH', `/assistant/conversations/${id}`, patch),
     // Every question that waits for the owner, oldest first (an older operator answers with one).
     approvals: () => assetReq<{ approval: AssistantApproval | null; approvals?: AssistantApproval[] }>('GET', '/assistant/approval').then(r => r.approvals ?? (r.approval ? [r.approval] : [])),
-    // For the voice client (@krapie/mic-client): the step-up token, like every other Assistant call.
-    voiceHeaders: (): Record<string, string> => {
-      if (!hasAssetToken()) throw new Error('ASSET_SESSION_EXPIRED')
-      return { Authorization: `Bearer ${_assetToken}` }
-    },
+    // For the voice client (@krapie/mic-client): the token of the chat calls (chatToken), step-up while unlocked.
+    voiceHeaders: async (): Promise<Record<string, string>> => ({ Authorization: `Bearer ${(await chatToken()).token}` }), // the plain token is refreshed first
     decide: (id: string, decision: 'approve' | 'deny') => assetReq<{ ok: boolean }>('POST', '/assistant/approval', { id, decision }),
     // `session`: the browser tab a call is about (a chat, a reservation run, a coding agent).
     browserSessions: () => assetReq<{ sessions: BrowserSession[]; locked_seconds: number }>('GET', '/assistant/browser/sessions'),
