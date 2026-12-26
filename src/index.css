@@ -4206,18 +4206,22 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, [tabindex]
 .ov-sub-link:hover { color: var(--kp-fg); text-decoration: underline; }
 .ov-newscols { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--kp-space-2) 22px; }
 .ov-newscols .ov-group + .ov-group { margin-top: 0; }
-/* The news summary: the brief spans two of the three columns the panels above use, the stories worth opening take the third. */
-.ov-digest { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--kp-space-2) 22px; }
-@media (min-width: 900px) {
-  /* The brief is as wide as its longest line (at most 60 %), the stories worth opening take the rest. */
-  .ov-digest { grid-template-columns: fit-content(60%) minmax(0, 1fr); }
-}
-.ov-digest-brief { min-width: 0; }
-.ov-digest-worth { min-width: 0; }
-.ov-brief-row { display: flex; gap: var(--kp-space-3); padding: 6px 0; border-bottom: 1px solid var(--kp-border); }
-.ov-brief-cat { flex: 0 0 52px; padding-top: 2px; font-family: var(--kp-font-mono); font-size: var(--kp-text-2xs); color: var(--kp-fg-3); }
-.ov-brief-text { font-size: var(--kp-text-xs); line-height: 1.5; color: var(--kp-fg); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .ov-why { font-size: var(--kp-text-2xs); line-height: 1.4; color: var(--kp-fg-3); }
+/* News summary v2: market numbers on one line, then Tech, Market and Korea side by side (one column on a phone).
+   An item is its summary sentence and the asset chips after it, a link to the story; high impact is a little heavier. */
+.ov-dg-quotes { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0 0 var(--kp-space-2); padding: 0 0 var(--kp-space-2); list-style: none; border-bottom: 1px solid var(--kp-border); font-family: var(--kp-font-mono); font-size: var(--kp-text-2xs); }
+.ov-dg-quote { display: inline-flex; gap: 6px; white-space: nowrap; }
+.ov-dg-qname { color: var(--kp-fg-3); }
+.ov-dg-qlast { color: var(--kp-fg); }
+.ov-dg-qchg { color: var(--kp-fg-2); }
+.ov-dg-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--kp-space-3) 22px; }
+@media (min-width: 900px) { .ov-dg-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.ov-dg-col { min-width: 0; }
+.ov-dg-item { display: block; padding: 6px 0; border-bottom: 1px solid var(--kp-border); color: inherit; text-decoration: none; font-size: var(--kp-text-xs); line-height: 1.5; }
+.ov-dg-item:hover { background: var(--kp-hover-bg); }
+.ov-dg-text { color: var(--kp-fg); margin-right: 6px; }
+.ov-dg-high { font-weight: 500; }
+.ov-dg-asset { display: inline-flex; align-items: center; gap: 3px; margin-right: 4px; padding: 0 5px; vertical-align: 1px; border: 1px solid var(--kp-border); border-radius: var(--kp-radius-sm); font-family: var(--kp-font-mono); font-size: var(--kp-text-2xs); line-height: 16px; color: var(--kp-fg-2); }
 .ov-row { display: flex; align-items: center; gap: 11px; padding: 9px 0; border-bottom: 1px solid var(--kp-border); }
 .ov-row:hover { background: var(--kp-hover-bg); }
 .ov-row-text {

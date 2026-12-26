@@ -203,11 +203,30 @@ export interface NewsItem {
   category?: string
 }
 
-/** The summary of the last day's news (GET /api/news/digest): a few lines in Korean and the stories worth opening. */
+/** One development in the news summary: one sentence (what happened and what it means), what it may move, and the
+ *  story to open. */
+export interface DigestItem {
+  text: string
+  impact: 'high' | 'medium'
+  /** `up` means the number rises: USD/KRW up is a weaker won, US 10Y up a higher yield. */
+  assets: { asset: string; name: string; direction: 'up' | 'down' | 'mixed' }[]
+  link: string
+  title: string
+  source: string | null
+  /** How many publishers reported it. */
+  publishers: number
+}
+
+/** A market number in the summary, fetched by the server (never written by the model). */
+export interface DigestQuote { id: string; name: string; kind: 'pct' | 'pt'; last: number; prev: number; date: string }
+
+/** The summary of the last day's news (GET /api/news/digest): Tech, Market and Korea areas with the market
+ *  numbers. The server returns null for a row of an older version. */
 export interface NewsDigest {
   generated_at: string
-  brief: { category: string; text: string }[]
-  important: { link: string; title: string; source: string | null; why: string }[]
+  v: number
+  quotes: DigestQuote[]
+  sections: { id: string; name: string; items: DigestItem[] }[]
 }
 
 export interface NewsCategory { id: string; name: string }

@@ -27,6 +27,8 @@ export const SOURCES = [
   { id: 'chosun', name: '조선일보' },
   { id: 'bloomberg', name: 'Bloomberg' },
   { id: 'cnn', name: 'CNN' },
+  { id: 'cnbc', name: 'CNBC' },
+  { id: 'techcrunch', name: 'TechCrunch' },
 ]
 
 const CHOSUN = (c) => `https://www.chosun.com/arc/outboundfeeds/rss/category/${c}/?outputType=xml`
@@ -43,6 +45,8 @@ export const FEEDS = [
   { source: 'bloomberg', category: 'finance', url: 'https://feeds.bloomberg.com/markets/news.rss' },
   { source: 'bloomberg', category: 'finance', url: 'https://feeds.bloomberg.com/business/news.rss' },
   { source: 'bloomberg', category: 'tech', url: 'https://feeds.bloomberg.com/technology/news.rss' },
+  { source: 'cnbc', category: 'finance', url: 'https://www.cnbc.com/id/100003114/device/rss/rss.html' }, // Top news (markets, economy)
+  { source: 'techcrunch', category: 'tech', url: 'https://techcrunch.com/feed/' },
   // CNN's own RSS stopped in 2023 (its newest entry is April 2023), so CNN comes through Google News.
   { source: 'cnn', category: 'world', url: 'https://news.google.com/rss/search?q=site:cnn.com+when:1d&hl=en-US&gl=US&ceid=US:en' },
 ]

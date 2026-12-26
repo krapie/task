@@ -364,6 +364,190 @@ function daily(slotDate: string): DailyData {
 const threads = (): MailThread[] =>
   db.mailItems.map((m) => ({ id: m.id, account_id: m.account_id, thread_id: m.thread_id ?? m.id, subject: m.subject, from_address: m.from_address, from_name: m.from_name, received_at: m.received_at, snippet: m.snippet, count: 1, unread_count: m.read ? 0 : 1, flagged: m.flagged, category: m.category ?? 'general', participants: [m.from_name ?? m.from_address] }))
 
+// A real dry run's answer (2026-12-26, real feeds and quotes, nothing stored), as GET /api/news/digest returns it.
+const DIGEST_V2 = {
+  "v": 2,
+  "quotes": [
+    {
+      "id": "sp500",
+      "name": "S&P 500",
+      "kind": "pct",
+      "last": 7430.93,
+      "prev": 7378.44,
+      "date": "2026-12-24"
+    },
+    {
+      "id": "nasdaq",
+      "name": "Nasdaq 100",
+      "kind": "pct",
+      "last": 28003.51,
+      "prev": 27865.04,
+      "date": "2026-12-24"
+    },
+    {
+      "id": "sox",
+      "name": "SOX",
+      "kind": "pct",
+      "last": 9743.25,
+      "prev": 9831.27,
+      "date": "2026-12-24"
+    },
+    {
+      "id": "kospi",
+      "name": "KOSPI",
+      "kind": "pct",
+      "last": 5246.43,
+      "prev": 5223.44,
+      "date": "2026-12-24"
+    },
+    {
+      "id": "usdkrw",
+      "name": "USD/KRW",
+      "kind": "pct",
+      "last": 1336.25,
+      "prev": 1336.33,
+      "date": "2026-12-24"
+    },
+    {
+      "id": "us10y",
+      "name": "US 10Y",
+      "kind": "pt",
+      "last": 5.03,
+      "prev": 5.03,
+      "date": "2026-12-24"
+    },
+    {
+      "id": "vix",
+      "name": "VIX",
+      "kind": "pct",
+      "last": 14.82,
+      "prev": 15.68,
+      "date": "2026-12-24"
+    }
+  ],
+  "sections": [
+    {
+      "id": "tech",
+      "name": "Tech",
+      "items": [
+        {
+          "text": "트럼프 대통령이 반도체 법안에 서명할 예정이다.",
+          "impact": "medium",
+          "assets": [
+            {
+              "asset": "semis",
+              "name": "Semis",
+              "direction": "mixed"
+            }
+          ],
+          "link": "https://www.bloomberg.com/news/audio/2026-12-25/finland-downs-suspected-russian-missile-trump-to-sign-chip-bill",
+          "title": "Finland Downs Suspected Russian Missile, Trump to Sign Chip Bill",
+          "source": "Bloomberg",
+          "publishers": 1
+        },
+        {
+          "text": "네이버클라우드 공공 클라우드가 해킹돼 관리자 정보가 유출됐다.",
+          "impact": "medium",
+          "assets": [],
+          "link": "https://www.chosun.com/economy/tech_it/2026/12/25/GFRDGYRXMM2TSOBXMM3TINZQGQ/",
+          "title": "네이버클라우드, 공공기관용 서비스 해킹… 관리자 정보 일부 유출",
+          "source": "조선일보",
+          "publishers": 1
+        },
+        {
+          "text": "로블록스가 텍사스 아동안전 소송을 7500만달러에 합의했다.",
+          "impact": "medium",
+          "assets": [],
+          "link": "https://techcrunch.com/2026/12/24/roblox-to-pay-75m-to-settle-texas-child-safety-lawsuit/",
+          "title": "Roblox to pay $75M to settle Texas child safety lawsuit",
+          "source": "TechCrunch",
+          "publishers": 1
+        }
+      ]
+    },
+    {
+      "id": "market",
+      "name": "Market",
+      "items": [
+        {
+          "text": "외국인 매도로 코스피 외국인 비중이 8개월 만에 최저다.",
+          "impact": "high",
+          "assets": [
+            {
+              "asset": "kospi",
+              "name": "KOSPI",
+              "direction": "down"
+            }
+          ],
+          "link": "https://www.mk.co.kr/news/stock/12243136",
+          "title": "“새해에는 제발 돌아와라”…코스피 외국인 비중 8개월 만에 최저",
+          "source": "매일경제",
+          "publishers": 1
+        },
+        {
+          "text": "핀란드가 영공을 침범한 러시아 추정 미사일을 격추했다.",
+          "impact": "medium",
+          "assets": [],
+          "link": "https://www.chosun.com/international/international_general/2026/12/26/H6S5D2JEONER3EDGGMO6RL4XSU/",
+          "title": "핀란드, 러 미사일 추정 비행체 격추...“매우 심각하고 이례적인 사건”",
+          "source": "조선일보",
+          "publishers": 3
+        },
+        {
+          "text": "증권사들이 내년 코스피 전망을 낮춰 잡고 있다.",
+          "impact": "medium",
+          "assets": [
+            {
+              "asset": "kospi",
+              "name": "KOSPI",
+              "direction": "down"
+            }
+          ],
+          "link": "https://www.mk.co.kr/news/stock/12243148",
+          "title": "“왕창 물린 채 해 넘어가네요”…증권가는 내년 코스피 전망 슬그머니 낮춰",
+          "source": "매일경제",
+          "publishers": 1
+        }
+      ]
+    },
+    {
+      "id": "korea",
+      "name": "Korea",
+      "items": [
+        {
+          "text": "대법원장 탄핵소추안 가결에 반발하는 학생 집회가 확산 중이다.",
+          "impact": "high",
+          "assets": [],
+          "link": "https://www.chosun.com/national/national_general/2026/12/26/5XV4RCAJINDD3GJ2HXGM3UOKDY/",
+          "title": "다시 번지는 대학가 학생총회, 연말연시 83곳 예정... 중·고교생도 국회 앞 집회",
+          "source": "조선일보",
+          "publishers": 2
+        },
+        {
+          "text": "송파 아파트값이 주간 0.73% 내리며 잠실 대단지가 하락했다.",
+          "impact": "medium",
+          "assets": [],
+          "link": "https://www.mk.co.kr/news/realestate/12243129",
+          "title": "“32억이 27억 됐다”…잠실 대단지 집값 하락 ‘속수무책’",
+          "source": "매일경제",
+          "publishers": 1
+        },
+        {
+          "text": "서울 영하 13도 등 올겨울 최강 한파가 전국을 덮쳤다.",
+          "impact": "medium",
+          "assets": [],
+          "link": "https://www.chosun.com/national/welfare-medical/2026/12/26/WH5YQ5UNRBGKHPL67JNC6V73QE/",
+          "title": "영하 16도 강추위, 내일까지 전국 덮친다",
+          "source": "조선일보",
+          "publishers": 2
+        }
+      ]
+    }
+  ],
+  "important": [],
+  "brief": []
+} as const
+
 export const handlers: HttpHandler[] = [
   // ?scenario=stepup: the first step-up token request answers with a login_url that comes straight back
   // (a full page load, like auth's passkey page), the next one passes. Tests the return-to-screen flow.
@@ -552,23 +736,11 @@ export const handlers: HttpHandler[] = [
 
   http.get('/api/news/flagged', async () => ok(list(db.news.filter((n) => n.flagged)))),
   // ?scenario=nodigest: no summary yet (the Overview lists the stories); ?scenario=olddigest: one from 20 hours ago.
+  // The default is a real dry run's answer (2026-12-26).
   http.get('/api/news/digest', async () => {
     const sc = q().get('scenario')
     if (sc === 'nodigest') return ok(null)
-    return ok({
-      generated_at: new Date(Date.now() - (sc === 'olddigest' ? 20 * 3_600_000 : 2 * 3_600_000)).toISOString(),
-      brief: [
-        { category: 'Korea', text: '여야가 내년 예산안을 합의 처리했고, 한파 특보로 출근길 빙판 주의가 당부됐습니다. (mock)' },
-        { category: 'Finance', text: '코스피는 외국인 순매수에 소폭 올랐지만 환율이 1,450원대로 올라 수입 물가 부담이 커졌습니다. (mock)' },
-        { category: 'World', text: '미국 국채 금리는 이틀째 내렸고, 국제 유가는 수요 우려가 되살아나며 약세입니다. (mock)' },
-        { category: 'Tech', text: '오픈소스 라이선스 변화가 소규모 팀에 미치는 영향이 주요 화제입니다. (mock)' },
-      ],
-      important: [
-        { link: 'https://example.test/k', title: '여야, 내년 예산안 합의 처리 (mock)', source: '조선일보', why: '예산안 처리 일정과 이후 국회 표결에 영향을 줍니다.' },
-        { link: 'https://example.test/h', title: '환율 1,450원대 진입, 수입 물가 부담 커져 (mock)', source: '매일경제', why: '환율 급등은 물가와 해외 자산 평가에 바로 닿습니다.' },
-        { link: 'https://example.test/d', title: '코스피 소폭 상승 마감, 외국인 순매수 이어져 (mock)', source: '매일경제', why: '외국인 수급이 증시 방향을 가늠하는 단서입니다.' },
-      ],
-    })
+    return ok({ generated_at: new Date(Date.now() - (sc === 'olddigest' ? 20 * 3_600_000 : 2 * 3_600_000)).toISOString(), ...DIGEST_V2 })
   }),
   http.get('/api/news/sources', async () => ok({ categories: db.newsCategories, sources: db.newsSources })),
   http.get('/api/news', async ({ request }) => {
