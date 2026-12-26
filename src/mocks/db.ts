@@ -144,6 +144,14 @@ export const news: NewsItem[] = [
   story('Mock markets: oil slips as demand worries return', 'https://example.test/j', 50, 'bloomberg', 'finance', null),
   story('여야, 내년 예산안 합의 처리 (mock)', 'https://example.test/k', 22, 'chosun', 'korea', null),
   story('수도권 한파 특보, 출근길 빙판 주의 (mock)', 'https://example.test/l', 55, 'chosun', 'korea', null),
+  // Older ones, so the Overview's sections hold more than four and scroll.
+  story('정부, 내년 경제정책 방향 발표 (mock)', 'https://example.test/m', 60 * 2, 'mk', 'korea', null),
+  story('전국 독감 유행 주의보 확대 (mock)', 'https://example.test/n', 60 * 5, 'chosun', 'korea', null),
+  story('부동산 대출 규제 새해부터 강화 (mock)', 'https://example.test/o', 60 * 7, 'mk', 'korea', null),
+  story('Mock markets: chip stocks lead a late rally', 'https://example.test/p', 60 * 2, 'bloomberg', 'finance', null),
+  story('외국인, 반도체 대형주 사흘째 순매수 (mock)', 'https://example.test/q', 60 * 3, 'chosun', 'finance', null),
+  story('Mock tech: a new open model tops the coding benchmarks', 'https://example.test/r', 60 * 5, 'bloomberg', 'tech', null),
+  story('A mock headline about a browser release', 'https://example.test/s', 60 * 10, 'geeknews', 'tech', null),
 ]
 
 export const mailAccounts: MailAccount[] = [{ id: 'ma1', label: 'Personal', email: 'kevin@example.test', host: 'imap.example.test', port: 993, tls: true, username: 'kevin', last_synced: iso(12) }]

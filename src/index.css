@@ -4269,6 +4269,8 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, [tabindex]
 /* A news row is its title alone on one line (source and time are its tooltip), a link to the story. */
 .ov-newsrow { display: block; padding: 6px 0; border-bottom: 1px solid var(--kp-border); color: var(--kp-fg); text-decoration: none; font-size: var(--kp-text-xs); line-height: 1.5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ov-newsrow:hover { background: var(--kp-hover-bg); }
+/* Four rows show (a row: 6px padding twice, one xs line, 1px border); the rest of the newest titles scroll inside the section. */
+.ov-newslist { max-height: calc((var(--kp-text-xs) * 1.5 + 13px) * 4); overflow-y: auto; overscroll-behavior: contain; }
 .ov-mailsubject { font-size: var(--kp-text-xs); color: var(--kp-fg-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Private band */

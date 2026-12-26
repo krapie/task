@@ -67,6 +67,8 @@ const GROUPS: { kind: TodayKind; label: string }[] = [
 // content height, as before. Dragging a line up grows the band below it; the room comes from the bands above it
 // (nearest first, down to their floors) and then from the day band, which keeps a floor that shows Today's ring
 // and a few rows. A band that is shorter than its content scrolls inside.
+const NEWS_PER_SECTION = 20
+
 type BandKey = 'news' | 'sec'
 const BANDS: { key: BandKey; storage: string; min: number; css: string; label: string }[] = [
   { key: 'news', storage: 'kp-ov-news-h', min: 80, css: '--ov-news-h', label: 'Resize the news band' },
@@ -125,14 +127,15 @@ export function OverviewView(p: Props) {
   const generalUnread = mail.data?.counts.general
   useEffect(() => { if (generalUnread != null) p.onMailUnread(generalUnread) }, [generalUnread]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // News is a band of its own under the day band. One section per category, in the server's order (Korea, Finance, Tech, World): the newest four titles, at most two per publisher.
+  // News is a band of its own under the day band. One section per category, in the server's order (Korea, Finance, Tech, World): the newest
+  // NEWS_PER_SECTION titles, newest first; four rows show and the rest scroll inside the section (.ov-newslist).
   // A category that fails or is empty is left out, so one dead source never blanks the panel.
   const news = useRemote<{ category: NewsCategory; items: NewsItem[] }[]>(p.isAuth, async () => {
     const { categories } = await api.news.getSources()
     const sections = await Promise.all(categories.map(async category => ({
       category,
-      // Ask for a few extra: "Show GN" posts are dropped here, and the section should still hold four.
-      items: (await api.news.getItems({ category: category.id, perSource: 2, limit: 8 }).catch(() => [])).filter(n => !n.title.startsWith('Show GN')).slice(0, 4),
+      // Ask for a few extra: "Show GN" posts are dropped here.
+      items: (await api.news.getItems({ category: category.id, limit: NEWS_PER_SECTION + 5 }).catch(() => [])).filter(n => !n.title.startsWith('Show GN')).slice(0, NEWS_PER_SECTION),
     })))
     return sections.filter(s => s.items.length > 0)
   })
@@ -366,7 +369,7 @@ export function OverviewView(p: Props) {
                         className="ov-sub ov-sub-link"
                         onClick={() => { writeNewsFilter({ kind: 'category', id: category.id }); p.onOpenNews() }}
                       >{category.name}</button>
-                      <ul className="ov-list">
+                      <ul className="ov-list ov-newslist">
                         {items.map(n => (
                           <li key={n.link}>
                             <a
