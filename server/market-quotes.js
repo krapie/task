@@ -6,15 +6,14 @@
 const UA = 'Mozilla/5.0 (compatible; task-app/1.0)'
 const TIMEOUT_MS = 8000
 
-// `kind` says how a change reads: 'pct' as a percentage of the price, 'pt' in points (a yield already in percent).
+// The markets the owner's holdings follow: US index ETFs (S&P 500, Nasdaq 100, semiconductors) bought in won, and
+// KOSPI. `kind` says how a change reads: 'pct' as a percentage of the price, 'pt' in points (a yield in percent).
 export const QUOTES = [
   { id: 'sp500', name: 'S&P 500', symbol: '^GSPC', kind: 'pct' },
   { id: 'nasdaq', name: 'Nasdaq 100', symbol: '^NDX', kind: 'pct' },
   { id: 'sox', name: 'SOX', symbol: '^SOX', kind: 'pct' },
   { id: 'kospi', name: 'KOSPI', symbol: '^KS11', kind: 'pct' },
   { id: 'usdkrw', name: 'USD/KRW', symbol: 'KRW=X', kind: 'pct' },
-  { id: 'us10y', name: 'US 10Y', symbol: '^TNX', kind: 'pt' },
-  { id: 'vix', name: 'VIX', symbol: '^VIX', kind: 'pct' },
 ]
 
 const round = (x) => Math.round(x * 100) / 100

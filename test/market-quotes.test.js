@@ -16,12 +16,12 @@ test('fetchQuotes asks Yahoo for every symbol and leaves out the ones that fail'
   const asked = []
   const fetchImpl = async (url) => {
     asked.push(decodeURIComponent(new URL(url).pathname.split('/').pop()))
-    if (url.includes('%5EVIX')) return { ok: false, status: 500 }
+    if (url.includes('KRW%3DX')) return { ok: false, status: 500 }
     if (url.includes('%5ESOX')) throw new Error('timeout')
     return { ok: true, json: async () => chart([10, 11]) }
   }
   const out = await fetchQuotes({ fetchImpl })
   assert.deepEqual(asked.sort(), QUOTES.map((q) => q.symbol).sort())
-  assert.deepEqual(out.map((q) => q.id), QUOTES.map((q) => q.id).filter((id) => id !== 'vix' && id !== 'sox'))
+  assert.deepEqual(out.map((q) => q.id), QUOTES.map((q) => q.id).filter((id) => id !== 'usdkrw' && id !== 'sox'))
   assert.deepEqual(out[0], { id: 'sp500', name: 'S&P 500', kind: 'pct', last: 11, prev: 10, date: '2025-12-25' })
 })

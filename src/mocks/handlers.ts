@@ -408,22 +408,6 @@ const BRIEFING: Briefing = {
       "last": 1336.25,
       "prev": 1336.33,
       "date": "2026-12-24"
-    },
-    {
-      "id": "us10y",
-      "name": "US 10Y",
-      "kind": "pt",
-      "last": 5.03,
-      "prev": 5.03,
-      "date": "2026-12-24"
-    },
-    {
-      "id": "vix",
-      "name": "VIX",
-      "kind": "pct",
-      "last": 14.82,
-      "prev": 15.68,
-      "date": "2026-12-24"
     }
   ],
 }

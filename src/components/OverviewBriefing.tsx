@@ -48,7 +48,7 @@ function QuotePart({ q }: { q: Quote }) {
   return (
     <li className="ov-info-quote" title={`Close before: ${num(q.prev)} · ${q.date}`}>
       <span className="ov-info-dim">{q.name}</span>
-      <span>{num(q.last)}{q.id === 'us10y' ? '%' : ''}</span>
+      <span>{num(q.last)}</span>
       <span className="ov-info-dim">{change}</span>
     </li>
   )

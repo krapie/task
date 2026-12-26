@@ -4178,6 +4178,11 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, [tabindex]
 .ov-info-dim { color: var(--kp-fg-3); }
 .ov-info-quotes { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0; padding: 0; list-style: none; font-family: var(--kp-font-mono); font-size: var(--kp-text-2xs); }
 .ov-info-quote { display: inline-flex; gap: 6px; white-space: nowrap; }
+/* Desktop: weather and numbers on one line; a window too narrow for all of it clips the last numbers. */
+@media (min-width: 900px) {
+  .ov-info, .ov-info-quotes { flex-wrap: nowrap; }
+  .ov-info { overflow: hidden; }
+}
 .ov-panel {
   flex: none;
   min-width: 0;
