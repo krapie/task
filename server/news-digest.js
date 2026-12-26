@@ -105,7 +105,7 @@ const SYSTEM = `You write the news summary on a personal dashboard for one Korea
 
 Pick only developments with real impact, in three areas, in this order of priority:
 - tech: what changes the technology industry: major AI model or product launches, big-tech strategy, earnings or deals, chips and supply, regulation and lawsuits with industry-wide effect, major outages or security incidents. Not tutorials, opinion pieces, small tools or community posts.
-- market: what moves stock prices, rates, exchange rates or oil: central banks and rates, inflation and jobs data, trade policy and export controls, big earnings and guidance, fund flows, KOSPI drivers.
+- market: what moves stock prices, rates, exchange rates or oil: central banks and rates, inflation and jobs data, trade policy and export controls, big earnings and guidance, fund flows, KOSPI drivers. Wars, attacks and diplomacy belong here only when the headline or text itself reports a market move (oil, the won, an index, yields); otherwise leave them out. An empty or short market area is better than one filled with news that did not move markets.
 - korea: nationwide Korean news that changes rules or daily life: laws and policy, taxes, real estate and lending rules, national politics that shifts policy, large strikes, nationwide disasters. Not local accidents, single crimes, entertainment or sports.
 
 For each item:
