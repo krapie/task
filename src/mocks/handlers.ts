@@ -599,8 +599,6 @@ export const handlers: HttpHandler[] = [
   }),
 
   http.get('/api/news/flagged', async () => ok(list(db.news.filter((n) => n.flagged)))),
-  // ?scenario=nodigest: no summary yet (the Overview lists the stories); ?scenario=olddigest: one from 20 hours ago.
-  // The default is a real dry run's answer (2026-12-26).
   http.get('/api/briefing', async () => {
     // ?scenario=nobriefing: both parts unavailable (no line); ?scenario=noweather: the market numbers only.
     const sc = q().get('scenario')
@@ -608,6 +606,20 @@ export const handlers: HttpHandler[] = [
     return ok(sc === 'noweather' ? { ...BRIEFING, weather: null } : BRIEFING)
   }),
   http.get('/api/news/sources', async () => ok({ categories: db.newsCategories, sources: db.newsSources })),
+  // The Overview's ranked list. Synthetic stories have no impact to rank, so this stands in with the newest four per category
+  // (two per publisher at most) in reverse, so the order visibly differs from the News tab. ?scenario=nonews: nothing loaded.
+  http.get('/api/news/top', async () => {
+    if (q().get('scenario') === 'nonews') return ok({ ranked: false, at: null, sections: [] })
+    const sections = db.newsCategories.map((category) => {
+      const seen = new Map<string, number>()
+      const items = [...db.news].filter((n) => n.category === category.id && !n.title.startsWith('Show GN'))
+        .sort((a, b) => b.published.localeCompare(a.published))
+        .filter((n) => { const c = (seen.get(n.source_id ?? '') ?? 0) + 1; seen.set(n.source_id ?? '', c); return c <= 2 })
+        .slice(0, 4).reverse()
+      return { category, items }
+    }).filter((s) => s.items.length)
+    return ok({ ranked: true, at: new Date().toISOString(), sections })
+  }),
   http.get('/api/news', async ({ request }) => {
     const q = new URL(request.url).searchParams
     const per = Number(q.get('perSource')) || Infinity

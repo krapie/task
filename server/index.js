@@ -19,6 +19,7 @@ import { browserSession } from './browser-session.js'
 import { SCHEMA as ASSISTANT_CHANGES_SCHEMA, pruneChanges, registerAssistantWrites } from './assistant-writes.js'
 import { CATEGORIES as NEWS_CATEGORIES, getNews, newsSources, sanitizeHtml, warmNews } from './news.js'
 import { createBriefing } from './briefing.js'
+import { createNewsRank } from './news-rank.js'
 
 const PORT = process.env.PORT || 3000
 // Sign-in is on auth.kevinprk.com. The web app sends access tokens from
@@ -1882,6 +1883,22 @@ app.get('/api/news', async (req, res) => {
   }
 })
 
+// The Overview's News band: the four stories with the most impact per category (server/news-rank.js). Never waits for
+// the model: before the first ranking it serves the newest stories.
+const newsRank = createNewsRank()
+app.get('/api/news/top', auth, async (req, res) => {
+  try {
+    const top = await newsRank.get()
+    const { rows } = await pool.query('SELECT link FROM news_saved WHERE flagged = true').catch(() => ({ rows: [] }))
+    const flagged = new Set(rows.map(r => r.link))
+    res.set('Cache-Control', 'private, max-age=60')
+    res.json({ ...top, sections: top.sections.map(s => ({ ...s, items: s.items.map(it => ({ ...it, flagged: flagged.has(it.link) })) })) })
+  } catch (e) {
+    console.error('news top:', e.message)
+    res.status(502).json({ error: 'feed unavailable' })
+  }
+})
+
 // The Overview's info line: Seoul's weather and a few market numbers (server/briefing.js), cached for 10 minutes.
 const briefing = createBriefing()
 app.get('/api/briefing', auth, async (req, res) => {
@@ -2512,6 +2529,7 @@ initDb().then(async () => {
   startMetricsServer()
   app.listen(PORT, () => console.log(`task-api :${PORT}`))
   warmNews()
+  setTimeout(() => void newsRank.refresh(), 30_000).unref() // after the feeds have loaded
   const prune = () => pruneChanges(pool).catch(err => console.error(`assistant_changes prune failed: ${err.message}`))
   void prune()
   setInterval(prune, 24 * 60 * 60_000).unref()
