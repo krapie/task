@@ -2,7 +2,7 @@
 // Anything under /api without a handler returns 501 "not mocked" so a gap is visible in the UI.
 // Not mocked yet: the finance import details (a passkey step-up tab). The assistant's chats are kept in memory (convs below) and its answers are scripted (see assistantChat).
 import { delay, http, HttpResponse, type HttpHandler } from 'msw'
-import type { Briefing, ReservationJob, ReservationWatch, WatchInput, AssistantTurn, DailyData, GoalCategory, GoalItem, MailThread, Slot, TemplateWithState } from '../types'
+import type { Briefing, ReservationJob, ReservationWatch, WatchInput, AssistantTurn, DailyData, GoalCategory, GoalItem, MailCategory, MailThread, Slot, TemplateWithState } from '../types'
 import * as db from './db'
 import { routineHistory } from '../../server/streaks.js'
 import { heldNow } from '../components/AssistantTools'
@@ -815,13 +815,13 @@ export const handlers: HttpHandler[] = [
     return ok(list(threads().filter((t) => (!category || t.category === category) && (!flagged || t.flagged) && (!unread || (t.unread_count > 0 && !inboxZero())))).slice(0, limit))
   }),
   http.post('/api/mail/threads/move', async ({ request }) => {
-    const { thread_id, category } = (await request.json()) as { thread_id: string; category: 'general' | 'others' }
+    const { thread_id, category } = (await request.json()) as { thread_id: string; category: MailCategory }
     db.mailItems.forEach((m) => { if ((m.thread_id ?? m.id) === thread_id) m.category = category })
     return ok({ category })
   }),
   http.get('/api/mail/sender-rules', async () => ok(list(db.mailSenderRules))),
   http.put('/api/mail/sender-rules', async ({ request }) => {
-    const { from_address, category } = (await request.json()) as { from_address: string; category: 'general' | 'others' }
+    const { from_address, category } = (await request.json()) as { from_address: string; category: MailCategory }
     const addr = from_address.toLowerCase()
     db.mailSenderRules.splice(0, db.mailSenderRules.length, { from_address: addr, category, created_at: new Date().toISOString() }, ...db.mailSenderRules.filter((r) => r.from_address !== addr))
     let moved = 0
@@ -835,7 +835,7 @@ export const handlers: HttpHandler[] = [
   }),
   http.get('/api/mail/unread-counts', async () => {
     const unread = (c: string) => (empty() || inboxZero() ? [] : db.mailItems).filter((m) => !m.read && (m.category ?? 'general') === c).length
-    return ok({ general: unread('general'), others: unread('others') })
+    return ok({ general: unread('general'), others: unread('others'), otel: unread('otel') })
   }),
   http.get('/api/mail/items/:id', async ({ params }) => ok(db.mailItems.find((m) => m.id === params.id))),
   http.get('/api/mail/items', async () => ok(list(db.mailItems))),

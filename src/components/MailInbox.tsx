@@ -8,6 +8,10 @@ import { useSidebarOpen } from '../lib/useSidebarOpen'
 
 type Panel = 'inbox' | 'accounts'
 
+const CATEGORY_LABEL: Record<MailCategory, string> = { general: 'Inbox', others: 'Others', otel: 'OTel' }
+// The move button toggles Inbox <-> Others; an OTel thread moves back to the Inbox.
+const moveTarget = (c: MailCategory = 'general'): MailCategory => c === 'general' ? 'others' : 'general'
+
 function LanguageIcon() {
   return (
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
@@ -362,11 +366,11 @@ export function MailInbox({ isAuth, isDark, onUnreadCount, initialMailId }: Mail
   const [syncing, setSyncing] = useState(false)
   const [showAddForm, setShowAddForm] = useState(false)
   const [activeAccount, setActiveAccount] = useState<string | null>(null)
-  const [view, setView] = useState<'inbox' | 'others' | 'flagged'>('inbox')
+  const [view, setView] = useState<'inbox' | 'others' | 'otel' | 'flagged'>('inbox')
   const showFlagged = view === 'flagged'
   // Flagged spans both categories; Inbox is general mail only.
-  const category = view === 'inbox' ? 'general' : view === 'others' ? 'others' : undefined
-  const [counts, setCounts] = useState<MailUnreadCounts>({ general: 0, others: 0 })
+  const category = view === 'flagged' ? undefined : view === 'inbox' ? 'general' : view
+  const [counts, setCounts] = useState<MailUnreadCounts>({ general: 0, others: 0, otel: 0 })
   const [senderRules, setSenderRules] = useState<MailSenderRule[]>([])
   // Shown after a move so the sender can be filed there for good.
   const [moveNotice, setMoveNotice] = useState<{ thread: MailThread; to: MailCategory } | null>(null)
@@ -534,11 +538,11 @@ export function MailInbox({ isAuth, isDark, onUnreadCount, initialMailId }: Mail
     setThreads(prev => prev.map(t => ({ ...t, unread_count: 0 })))
   }
 
-  // Moves a conversation between Inbox (general) and Others; it leaves the
-  // current list unless the view is Flagged, which shows both.
+  // Moves a conversation between Inbox (general) and Others, or from OTel to
+  // the Inbox; it leaves the current list unless the view is Flagged, which shows all.
   async function handleMoveThread(thread: MailThread, e?: React.MouseEvent) {
     e?.stopPropagation()
-    const to = thread.category === 'others' ? 'general' : 'others'
+    const to = moveTarget(thread.category)
     const ok = await api.mail.moveThread(thread.account_id, thread.thread_id, to).then(() => true, err => { notifyError(err); return false })
     if (!ok) return
     if (showFlagged) {
@@ -701,6 +705,14 @@ export function MailInbox({ isAuth, isDark, onUnreadCount, initialMailId }: Mail
               {counts.others > 0 && <span className="mail-badge">{counts.others}</span>}
             </button>
             <button
+              className={`split-nav-item${panel === 'inbox' && view === 'otel' ? ' split-nav-active' : ''}`}
+              onClick={() => { setPanel('inbox'); setView('otel'); setSelectedThread(null) }}
+            >
+              <Icon name="codeBracket" size={13} />
+              OTel
+              {counts.otel > 0 && <span className="mail-badge">{counts.otel}</span>}
+            </button>
+            <button
               className={`split-nav-item${showFlagged ? ' split-nav-active' : ''}`}
               onClick={() => { setView('flagged'); setPanel('inbox'); setSelectedThread(null) }}
             >
@@ -746,7 +758,7 @@ export function MailInbox({ isAuth, isDark, onUnreadCount, initialMailId }: Mail
                 <Icon name="sidebar" size={16} />
               </button>
               <span className="split-toolbar-title">
-                {showFlagged ? 'Flagged' : view === 'others' ? 'Others' : activeAccount ? accounts.find(a => a.id === activeAccount)?.label : 'Inbox'}
+                {showFlagged ? 'Flagged' : view !== 'inbox' ? CATEGORY_LABEL[view] : activeAccount ? accounts.find(a => a.id === activeAccount)?.label : 'Inbox'}
               </span>
               {!showFlagged && unreadCount > 0 && (
                 <span style={{ fontFamily: 'var(--kp-font-mono)', fontSize: '11px', color: 'var(--kp-fg-4)' }}>{unreadCount} unread</span>
@@ -764,8 +776,9 @@ export function MailInbox({ isAuth, isDark, onUnreadCount, initialMailId }: Mail
 
             {moveNotice && (
               <div className="mail-move-notice" role="status">
-                <span>Moved to {moveNotice.to === 'others' ? 'Others' : 'Inbox'}.</span>
-                {moveNotice.thread.from_address.includes('@') && (
+                <span>Moved to {CATEGORY_LABEL[moveNotice.to]}.</span>
+                {/* OTel is matched per repository, so a sender rule cannot move it. */}
+                {moveNotice.thread.category !== 'otel' && moveNotice.thread.from_address.includes('@') && (
                   <button className="btn-ghost btn-sm" onClick={handleSenderRule}>
                     Always move mail from {moveNotice.thread.from_address}
                   </button>
@@ -849,10 +862,10 @@ export function MailInbox({ isAuth, isDark, onUnreadCount, initialMailId }: Mail
                       <button
                         className="mail-item-read-btn"
                         onClick={e => handleMoveThread(t, e)}
-                        aria-label={t.category === 'others' ? 'Move to Inbox' : 'Move to Others'}
-                        title={t.category === 'others' ? 'Move to Inbox' : 'Move to Others'}
+                        aria-label={`Move to ${CATEGORY_LABEL[moveTarget(t.category)]}`}
+                        title={`Move to ${CATEGORY_LABEL[moveTarget(t.category)]}`}
                       >
-                        <Icon name={t.category === 'others' ? 'inboxIn' : 'archive'} size={14} />
+                        <Icon name={(t.category ?? 'general') === 'general' ? 'archive' : 'inboxIn'} size={14} />
                       </button>
                       <button
                         className={`flag-btn${t.flagged ? ' flag-btn-active' : ''}`}
@@ -924,7 +937,7 @@ export function MailInbox({ isAuth, isDark, onUnreadCount, initialMailId }: Mail
                       <div key={r.from_address} className="mail-account-row">
                         <div className="mail-account-info">
                           <span className="mail-account-email">{r.from_address}</span>
-                          <span className="mail-account-meta">Always to {r.category === 'others' ? 'Others' : 'Inbox'}</span>
+                          <span className="mail-account-meta">Always to {CATEGORY_LABEL[r.category]}</span>
                         </div>
                         <button
                           className="icon-btn mail-account-delete"
@@ -955,10 +968,10 @@ export function MailInbox({ isAuth, isDark, onUnreadCount, initialMailId }: Mail
             <button
               className="icon-btn"
               onClick={e => handleMoveThread(selectedThread, e)}
-              aria-label={selectedThread.category === 'others' ? 'Move to Inbox' : 'Move to Others'}
-              title={selectedThread.category === 'others' ? 'Move to Inbox' : 'Move to Others'}
+              aria-label={`Move to ${CATEGORY_LABEL[moveTarget(selectedThread.category)]}`}
+              title={`Move to ${CATEGORY_LABEL[moveTarget(selectedThread.category)]}`}
             >
-              <Icon name={selectedThread.category === 'others' ? 'inboxIn' : 'archive'} size={16} />
+              <Icon name={(selectedThread.category ?? 'general') === 'general' ? 'archive' : 'inboxIn'} size={16} />
             </button>
             <button
               className={`flag-btn${selectedThread.flagged ? ' flag-btn-active' : ''}`}

@@ -123,11 +123,13 @@ export interface MailSyncStatus {
   error: string | null
 }
 
-export type MailCategory = 'general' | 'others'
+// general = Inbox (pushes), others = ads/promotions, otel = open-telemetry GitHub notifications (mail-bridge categories.js)
+export type MailCategory = 'general' | 'others' | 'otel'
 
 export interface MailUnreadCounts {
   general: number
   others: number
+  otel: number
 }
 
 export interface MailSenderRule {
