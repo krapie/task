@@ -224,8 +224,6 @@ export interface Weather {
 export interface Briefing { weather: Weather | null; quotes: Quote[] }
 
 export interface NewsCategory { id: string; name: string }
-/** GET /api/news/top: per category the stories with the most impact, most important first (`ranked`), or the newest before the first ranking. */
-export interface NewsTop { ranked: boolean; at: string | null; sections: { category: NewsCategory; items: NewsItem[] }[] }
 export interface NewsSource { id: string; name: string; categories: string[]; ok: boolean; error: string | null }
 
 export interface GoalItem {

@@ -125,10 +125,17 @@ export function OverviewView(p: Props) {
   const generalUnread = mail.data?.counts.general
   useEffect(() => { if (generalUnread != null) p.onMailUnread(generalUnread) }, [generalUnread]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // News is a band of its own under the day band. One section per category, in the server's order (Korea, Finance, Tech, World): the four
-  // stories with the most impact, ranked by a model on the server (titles only), or the newest four before its first ranking.
-  // An empty category is left out by the server, so one dead source never blanks the panel.
-  const news = useRemote<{ category: NewsCategory; items: NewsItem[] }[]>(p.isAuth, async () => (await api.news.top()).sections)
+  // News is a band of its own under the day band. One section per category, in the server's order (Korea, Finance, Tech, World): the newest four titles, at most two per publisher.
+  // A category that fails or is empty is left out, so one dead source never blanks the panel.
+  const news = useRemote<{ category: NewsCategory; items: NewsItem[] }[]>(p.isAuth, async () => {
+    const { categories } = await api.news.getSources()
+    const sections = await Promise.all(categories.map(async category => ({
+      category,
+      // Ask for a few extra: "Show GN" posts are dropped here, and the section should still hold four.
+      items: (await api.news.getItems({ category: category.id, perSource: 2, limit: 8 }).catch(() => [])).filter(n => !n.title.startsWith('Show GN')).slice(0, 4),
+    })))
+    return sections.filter(s => s.items.length > 0)
+  })
 
   // The info line above the day band: Seoul's weather and a few market numbers.
   const info = useRemote<Briefing>(p.isAuth, () => api.briefing())

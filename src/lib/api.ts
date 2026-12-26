@@ -1,6 +1,6 @@
 import { trackInflight } from './inflight'
 import { keepsOpenAway, lapsed, readMarker, writeMarker } from './stepUpMarker'
-import type { AssistantApproval, AssistantConversation, BrowserSite, BrowserSiteInput, ReservationInput, ReservationJob, ReservationWatch, WatchInput, BrowserStreamEvent, AssistantChoice, AssistantEvent, AssistantFolder, AssistantProfile, BrowserInput, BrowserSession, BrowserState, Note, NoteSummary, AssistantSummary, Template, Addition, Settings, ExportData, DailyData, Slot, CalendarEvent, EventInput, MailAccount, MailItem, MailThread, MailCategory, MailUnreadCounts, MailSenderRule, MailSyncStatus, NewsItem, NewsCategory, NewsSource, NewsTop, Briefing, TodoItem, GoalPeriod, GoalCategory, GoalItem, AssetSummary, FinanceStatus, FinanceNotifySettings, HealthSummary, HealthReport, PushDevice, TraderSummary, RoutineHistory } from '../types'
+import type { AssistantApproval, AssistantConversation, BrowserSite, BrowserSiteInput, ReservationInput, ReservationJob, ReservationWatch, WatchInput, BrowserStreamEvent, AssistantChoice, AssistantEvent, AssistantFolder, AssistantProfile, BrowserInput, BrowserSession, BrowserState, Note, NoteSummary, AssistantSummary, Template, Addition, Settings, ExportData, DailyData, Slot, CalendarEvent, EventInput, MailAccount, MailItem, MailThread, MailCategory, MailUnreadCounts, MailSenderRule, MailSyncStatus, NewsItem, NewsCategory, NewsSource, Briefing, TodoItem, GoalPeriod, GoalCategory, GoalItem, AssetSummary, FinanceStatus, FinanceNotifySettings, HealthSummary, HealthReport, PushDevice, TraderSummary, RoutineHistory } from '../types'
 
 // Sign-in is on auth.kevinprk.com. Its session cookie (host-only on auth,
 // same-site with task) is exchanged for a 15-minute access token that lives
@@ -448,8 +448,6 @@ export const api = {
       return req<NewsItem[]>('GET', `/news${p.size ? `?${p}` : ''}`)
     },
     getSources: () => req<{ categories: NewsCategory[]; sources: NewsSource[] }>('GET', '/news/sources'),
-    /** The Overview's News band: per category the four stories a model ranked as having the most impact (`ranked`), or the newest four before the first ranking. */
-    top: () => req<NewsTop>('GET', '/news/top'),
     getFlagged: () => req<NewsItem[]>('GET', '/news/flagged'),
     flag: (item: Pick<NewsItem, 'link' | 'title' | 'author' | 'published' | 'preview' | 'source'>) =>
       req<{ flagged: boolean }>('POST', '/news/flag', item),
