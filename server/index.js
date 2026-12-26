@@ -1397,6 +1397,14 @@ app.post('/api/mail/threads/move', auth, mailProxy)
 app.get('/api/mail/sender-rules', auth, mailProxy)
 app.put('/api/mail/sender-rules', auth, mailProxy)
 app.delete('/api/mail/sender-rules', auth, mailProxy)
+// User folders and their rules (mail-bridge src/folders.js).
+app.get('/api/mail/folders', auth, mailProxy)
+app.post('/api/mail/folders', auth, mailProxy)
+app.patch('/api/mail/folders/:id', auth, mailProxy)
+app.delete('/api/mail/folders/:id', auth, mailProxy)
+app.get('/api/mail/rules', auth, mailProxy)
+app.post('/api/mail/rules', auth, mailProxy)
+app.delete('/api/mail/rules/:id', auth, mailProxy)
 // Sync runs in the background in mail-bridge: POST starts it (202), GET
 // reports progress. New mail is pushed by the 5-minute push poller.
 app.post('/api/mail/sync', auth, mailProxy)

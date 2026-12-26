@@ -2,7 +2,7 @@
 // Anything under /api without a handler returns 501 "not mocked" so a gap is visible in the UI.
 // Not mocked yet: the finance import details (a passkey step-up tab). The assistant's chats are kept in memory (convs below) and its answers are scripted (see assistantChat).
 import { delay, http, HttpResponse, type HttpHandler } from 'msw'
-import type { Briefing, ReservationJob, ReservationWatch, WatchInput, AssistantTurn, DailyData, GoalCategory, GoalItem, MailCategory, MailThread, Slot, TemplateWithState } from '../types'
+import type { Briefing, ReservationJob, ReservationWatch, WatchInput, AssistantTurn, DailyData, GoalCategory, GoalItem, MailCategory, MailFolder, MailRule, MailRuleKind, MailThread, Slot, TemplateWithState } from '../types'
 import * as db from './db'
 import { routineHistory } from '../../server/streaks.js'
 import { heldNow } from '../components/AssistantTools'
@@ -371,7 +371,7 @@ function daily(slotDate: string): DailyData {
 }
 
 const threads = (): MailThread[] =>
-  db.mailItems.map((m) => ({ id: m.id, account_id: m.account_id, thread_id: m.thread_id ?? m.id, subject: m.subject, from_address: m.from_address, from_name: m.from_name, received_at: m.received_at, snippet: m.snippet, count: 1, unread_count: m.read ? 0 : 1, flagged: m.flagged, category: m.category ?? 'general', participants: [m.from_name ?? m.from_address] }))
+  db.mailItems.map((m) => ({ id: m.id, account_id: m.account_id, thread_id: m.thread_id ?? m.id, subject: m.subject, from_address: m.from_address, from_name: m.from_name, received_at: m.received_at, snippet: m.snippet, count: 1, unread_count: m.read ? 0 : 1, flagged: m.flagged, category: m.category ?? 'general', list_id: m.list_id ?? '', participants: [m.from_name ?? m.from_address] }))
 
 // The Overview's info line (GET /api/briefing): Seoul's weather from a real Open-Meteo answer and the market numbers
 // from a real Yahoo fetch (2026-12-26).
@@ -829,23 +829,52 @@ export const handlers: HttpHandler[] = [
     db.mailItems.forEach((m) => { if ((m.thread_id ?? m.id) === thread_id) m.category = category })
     return ok({ category })
   }),
-  http.get('/api/mail/sender-rules', async () => ok(list(db.mailSenderRules))),
-  http.put('/api/mail/sender-rules', async ({ request }) => {
-    const { from_address, category } = (await request.json()) as { from_address: string; category: MailCategory }
-    const addr = from_address.toLowerCase()
-    db.mailSenderRules.splice(0, db.mailSenderRules.length, { from_address: addr, category, created_at: new Date().toISOString() }, ...db.mailSenderRules.filter((r) => r.from_address !== addr))
-    let moved = 0
-    db.mailItems.forEach((m) => { if (m.from_address.toLowerCase() === addr && (m.category ?? 'general') !== category) { m.category = category; moved++ } })
-    return ok({ from_address: addr, category, moved })
+  http.get('/api/mail/folders', async () => ok(list(db.mailFolders))),
+  http.post('/api/mail/folders', async ({ request }) => {
+    const { name } = (await request.json()) as { name: string }
+    if (db.mailFolders.some((f) => f.name.toLowerCase() === name.trim().toLowerCase())) return HttpResponse.json({ error: 'a folder with this name exists' }, { status: 409 })
+    const folder: MailFolder = { id: `f-${Math.random().toString(16).slice(2, 10)}`, name: name.trim(), position: db.mailFolders.length + 1 }
+    db.mailFolders.push(folder)
+    return ok(folder)
   }),
-  http.delete('/api/mail/sender-rules', async ({ request }) => {
-    const addr = (new URL(request.url).searchParams.get('from_address') ?? '').toLowerCase()
-    db.mailSenderRules.splice(0, db.mailSenderRules.length, ...db.mailSenderRules.filter((r) => r.from_address !== addr))
+  http.patch('/api/mail/folders/:id', async ({ params, request }) => {
+    const { name } = (await request.json()) as { name: string }
+    const f = db.mailFolders.find((x) => x.id === params.id)
+    if (!f) return HttpResponse.json({ error: 'Not found' }, { status: 404 })
+    f.name = name.trim()
+    return ok(f)
+  }),
+  http.delete('/api/mail/folders/:id', async ({ params }) => {
+    const id = String(params.id)
+    let moved = 0
+    db.mailItems.forEach((m) => { if (m.category === id) { m.category = 'general'; moved++ } })
+    db.mailFolders.splice(0, db.mailFolders.length, ...db.mailFolders.filter((f) => f.id !== id))
+    db.mailRules.splice(0, db.mailRules.length, ...db.mailRules.filter((r) => r.category !== id))
+    return ok({ ok: true, moved })
+  }),
+  http.get('/api/mail/rules', async () => ok(list(db.mailRules))),
+  // A rough stand-in for mail-bridge saveRule: matches by kind, ignores precedence between rules.
+  http.post('/api/mail/rules', async ({ request }) => {
+    const { kind, pattern, category } = (await request.json()) as { kind: MailRuleKind; pattern: string; category: MailCategory }
+    const p = pattern.trim().toLowerCase()
+    const rule: MailRule = { id: `r-${Math.random().toString(16).slice(2, 10)}`, kind, pattern: p, category, created_at: new Date().toISOString() }
+    db.mailRules.splice(0, db.mailRules.length, rule, ...db.mailRules.filter((r) => !(r.kind === kind && r.pattern === p)))
+    const listId = (raw?: string | null) => ((raw ?? '').match(/<([^>]*)>/)?.[1] ?? raw ?? '').toLowerCase()
+    const hit = (m: (typeof db.mailItems)[number]) =>
+      kind === 'sender' ? m.from_address.toLowerCase() === p
+        : kind === 'list' ? (listId(m.list_id) === p || listId(m.list_id).endsWith('.' + p))
+          : m.subject.toLowerCase().replace(/^\s*((re|fwd?)\s*:\s*)+/i, '').startsWith(p)
+    let moved = 0
+    db.mailItems.forEach((m) => { if (hit(m) && (m.category ?? 'general') !== category) { m.category = category; moved++ } })
+    return ok({ rule, moved })
+  }),
+  http.delete('/api/mail/rules/:id', async ({ params }) => {
+    db.mailRules.splice(0, db.mailRules.length, ...db.mailRules.filter((r) => r.id !== params.id))
     return ok({ ok: true })
   }),
   http.get('/api/mail/unread-counts', async () => {
     const unread = (c: string) => (empty() || inboxZero() ? [] : db.mailItems).filter((m) => !m.read && (m.category ?? 'general') === c).length
-    return ok({ general: unread('general'), others: unread('others'), otel: unread('otel') })
+    return ok({ general: unread('general'), others: unread('others'), ...Object.fromEntries(db.mailFolders.map((f) => [f.id, unread(f.id)])) })
   }),
   http.get('/api/mail/items/:id', async ({ params }) => ok(db.mailItems.find((m) => m.id === params.id))),
   http.get('/api/mail/items', async () => ok(list(db.mailItems))),

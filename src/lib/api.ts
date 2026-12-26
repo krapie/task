@@ -1,6 +1,6 @@
 import { trackInflight } from './inflight'
 import { keepsOpenAway, lapsed, readMarker, writeMarker } from './stepUpMarker'
-import type { AssistantApproval, AssistantConversation, BrowserSite, BrowserSiteInput, ReservationInput, ReservationJob, ReservationWatch, WatchInput, BrowserStreamEvent, AssistantChoice, AssistantEvent, AssistantFolder, AssistantProfile, BrowserInput, BrowserSession, BrowserState, Note, NoteSummary, AssistantSummary, Template, Addition, Settings, ExportData, DailyData, Slot, CalendarEvent, EventInput, MailAccount, MailItem, MailThread, MailCategory, MailUnreadCounts, MailSenderRule, MailSyncStatus, NewsItem, NewsCategory, NewsSource, Briefing, TodoItem, GoalPeriod, GoalCategory, GoalItem, AssetSummary, FinanceStatus, FinanceNotifySettings, HealthSummary, HealthReport, PushDevice, TraderSummary, RoutineHistory } from '../types'
+import type { AssistantApproval, AssistantConversation, BrowserSite, BrowserSiteInput, ReservationInput, ReservationJob, ReservationWatch, WatchInput, BrowserStreamEvent, AssistantChoice, AssistantEvent, AssistantFolder, AssistantProfile, BrowserInput, BrowserSession, BrowserState, Note, NoteSummary, AssistantSummary, Template, Addition, Settings, ExportData, DailyData, Slot, CalendarEvent, EventInput, MailAccount, MailItem, MailThread, MailCategory, MailUnreadCounts, MailFolder, MailRule, MailRuleKind, MailSyncStatus, NewsItem, NewsCategory, NewsSource, Briefing, TodoItem, GoalPeriod, GoalCategory, GoalItem, AssetSummary, FinanceStatus, FinanceNotifySettings, HealthSummary, HealthReport, PushDevice, TraderSummary, RoutineHistory } from '../types'
 
 // Sign-in is on auth.kevinprk.com. Its session cookie (host-only on auth,
 // same-site with task) is exchanged for a 15-minute access token that lives
@@ -431,12 +431,16 @@ export const api = {
       if (params?.offset) q.set('offset', String(params.offset))
       return req<MailThread[]>('GET', `/mail/threads?${q}`)
     },
-    getSenderRules: () => req<MailSenderRule[]>('GET', '/mail/sender-rules'),
-    // Also moves everything already synced from that sender; `moved` is how many messages.
-    setSenderRule: (from_address: string, category: MailCategory) =>
-      req<{ from_address: string; category: MailCategory; moved: number }>('PUT', '/mail/sender-rules', { from_address, category }),
-    removeSenderRule: (from_address: string) =>
-      req<{ ok: boolean }>('DELETE', `/mail/sender-rules?${new URLSearchParams({ from_address })}`),
+    getFolders: () => req<MailFolder[]>('GET', '/mail/folders'),
+    createFolder: (name: string) => req<MailFolder>('POST', '/mail/folders', { name }),
+    renameFolder: (id: string, name: string) => req<MailFolder>('PATCH', `/mail/folders/${encodeURIComponent(id)}`, { name }),
+    // Its mail goes back to the Inbox and its rules are removed; `moved` is how many messages.
+    deleteFolder: (id: string) => req<{ ok: boolean; moved: number }>('DELETE', `/mail/folders/${encodeURIComponent(id)}`),
+    getRules: () => req<MailRule[]>('GET', '/mail/rules'),
+    // Also moves mail already synced that the rule now decides; `moved` is how many messages.
+    createRule: (rule: { kind: MailRuleKind; pattern: string; category: MailCategory }) =>
+      req<{ rule: MailRule; moved: number }>('POST', '/mail/rules', rule),
+    deleteRule: (id: string) => req<{ ok: boolean }>('DELETE', `/mail/rules/${encodeURIComponent(id)}`),
     unreadCounts: () => req<MailUnreadCounts>('GET', '/mail/unread-counts'),
     getThreadItems: (accountId: string, threadId: string) =>
       req<MailItem[]>('GET', `/mail/threads/items?${new URLSearchParams({ account_id: accountId, thread_id: threadId })}`),

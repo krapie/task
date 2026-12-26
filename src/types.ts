@@ -123,17 +123,24 @@ export interface MailSyncStatus {
   error: string | null
 }
 
-// general = Inbox (pushes), others = ads/promotions, otel = open-telemetry GitHub notifications (mail-bridge categories.js)
-export type MailCategory = 'general' | 'others' | 'otel'
+// general = Inbox (the only one that pushes), others = ads/promotions, or a user folder id (MailFolder.id).
+export type MailCategory = string
 
-export interface MailUnreadCounts {
-  general: number
-  others: number
-  otel: number
+// Unread messages per category: general, others and one key per folder id.
+export type MailUnreadCounts = { general: number; others: number } & Record<string, number>
+
+export interface MailFolder {
+  id: string
+  name: string
+  position: number
 }
 
-export interface MailSenderRule {
-  from_address: string
+// Moves mail into a category; list and subject rules win over sender rules (mail-bridge categories.js).
+export type MailRuleKind = 'list' | 'subject' | 'sender'
+export interface MailRule {
+  id: string
+  kind: MailRuleKind
+  pattern: string
   category: MailCategory
   created_at: string
 }
@@ -158,6 +165,7 @@ export interface MailItem {
   read: boolean
   flagged: boolean
   category?: MailCategory
+  list_id?: string | null
   snippet: string | null
   body?: string | null
   html_body?: string | null
@@ -181,6 +189,8 @@ export interface MailThread {
   unread_count: number
   flagged: boolean
   category?: MailCategory
+  // List-ID header of the latest message ('' none, null not backfilled yet)
+  list_id?: string | null
   participants: string[]
 }
 

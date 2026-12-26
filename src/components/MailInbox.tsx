@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { api } from '../lib/api'
-import type { MailAccount, MailCategory, MailItem, MailRecipient, MailSenderRule, MailThread, MailUnreadCounts } from '../types'
+import type { MailAccount, MailCategory, MailFolder, MailItem, MailRecipient, MailRule, MailRuleKind, MailThread, MailUnreadCounts } from '../types'
 import { notifyError } from '../lib/notify'
 import { Empty, Loading } from './Ui'
 import { Icon } from './Icons'
@@ -8,9 +8,67 @@ import { useSidebarOpen } from '../lib/useSidebarOpen'
 
 type Panel = 'inbox' | 'accounts'
 
-const CATEGORY_LABEL: Record<MailCategory, string> = { general: 'Inbox', others: 'Others', otel: 'OTel' }
-// The move button toggles Inbox <-> Others; an OTel thread moves back to the Inbox.
-const moveTarget = (c: MailCategory = 'general'): MailCategory => c === 'general' ? 'others' : 'general'
+const BUILTIN_LABEL: Record<string, string> = { general: 'Inbox', others: 'Others' }
+const RULE_KIND_LABEL: Record<MailRuleKind, string> = { list: 'List', subject: 'Subject', sender: 'Sender' }
+const RULE_KIND_HINT: Record<MailRuleKind, string> = {
+  list: 'List-ID, e.g. open-telemetry.github.com',
+  subject: 'Subject starts with, e.g. [open-telemetry/',
+  sender: 'Sender address, e.g. bills@bank.com',
+}
+// Whether the Folders group in the sidebar is unfolded, per browser.
+const FOLDERS_OPEN_KEY = 'kp-mail-folders-open'
+
+// The id inside "<...>" of a List-ID, lower-cased (mail-bridge normListId).
+const normListId = (raw?: string | null) => {
+  const s = (raw ?? '').trim()
+  return (s.match(/<([^>]*)>/)?.[1] ?? s).trim().toLowerCase()
+}
+// The list rule that files this List-ID (longest pattern wins, as in mail-bridge), if any.
+const listRuleFor = (rules: MailRule[], listId: string) =>
+  listId ? rules
+    .filter(r => r.kind === 'list' && (listId === r.pattern || listId.endsWith('.' + r.pattern)))
+    .sort((a, b) => b.pattern.length - a.pattern.length)[0] : undefined
+
+// "Move to…" button with a menu of Inbox, Others and the user folders.
+function MoveMenu({ current, folders, onPick, iconSize, className }: {
+  current?: MailCategory
+  folders: MailFolder[]
+  onPick: (to: MailCategory) => void
+  iconSize: number
+  className: string
+}) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false) }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey) }
+  }, [open])
+  const here = current ?? 'general'
+  const targets = [{ id: 'general', name: 'Inbox' }, { id: 'others', name: 'Others' }, ...folders].filter(t => t.id !== here)
+  return (
+    // Clicks and keys stay here so the row under the menu does not open.
+    <div className="mail-move" ref={ref} onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
+      <button className={className} onClick={() => setOpen(o => !o)} aria-label="Move to…" title="Move to…" aria-haspopup="menu" aria-expanded={open}>
+        <Icon name="archive" size={iconSize} />
+      </button>
+      {open && (
+        <div className="mail-move-menu" role="menu">
+          <div className="mail-move-menu-title">Move to</div>
+          {targets.map(t => (
+            <button key={t.id} role="menuitem" className="mail-move-menu-item" onClick={() => { setOpen(false); onPick(t.id) }}>
+              <Icon name={t.id === 'general' ? 'inboxIn' : 'folder'} size={13} />
+              <span>{t.name}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
 
 function LanguageIcon() {
   return (
@@ -366,13 +424,21 @@ export function MailInbox({ isAuth, isDark, onUnreadCount, initialMailId }: Mail
   const [syncing, setSyncing] = useState(false)
   const [showAddForm, setShowAddForm] = useState(false)
   const [activeAccount, setActiveAccount] = useState<string | null>(null)
-  const [view, setView] = useState<'inbox' | 'others' | 'otel' | 'flagged'>('inbox')
+  // 'inbox', 'others', 'flagged' or a folder id.
+  const [view, setView] = useState<string>('inbox')
   const showFlagged = view === 'flagged'
-  // Flagged spans both categories; Inbox is general mail only.
+  // Flagged spans every category; Inbox is general mail only.
   const category = view === 'flagged' ? undefined : view === 'inbox' ? 'general' : view
-  const [counts, setCounts] = useState<MailUnreadCounts>({ general: 0, others: 0, otel: 0 })
-  const [senderRules, setSenderRules] = useState<MailSenderRule[]>([])
-  // Shown after a move so the sender can be filed there for good.
+  const [counts, setCounts] = useState<MailUnreadCounts>({ general: 0, others: 0 })
+  const [folders, setFolders] = useState<MailFolder[]>([])
+  const [rules, setRules] = useState<MailRule[]>([])
+  const [foldersOpen, setFoldersOpen] = useState(() => localStorage.getItem(FOLDERS_OPEN_KEY) !== '0')
+  // Inline name editing in the sidebar: a folder being renamed, or a new one (null = not adding).
+  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null)
+  const [newFolderName, setNewFolderName] = useState<string | null>(null)
+  // Both name inputs save on blur only (Enter blurs); Escape sets this first so the blur that follows cancels.
+  const nameCancelled = useRef(false)
+  // Shown after a move so the sender (or mailing list) can be filed there for good.
   const [moveNotice, setMoveNotice] = useState<{ thread: MailThread; to: MailCategory } | null>(null)
   const [selectedThread, setSelectedThread] = useState<MailThread | null>(null)
   const [messages, setMessages] = useState<MailItem[] | null>(null)
@@ -394,6 +460,14 @@ export function MailInbox({ isAuth, isDark, onUnreadCount, initialMailId }: Mail
     const c = await api.mail.unreadCounts().catch(() => null)
     if (c) setCounts(c)
   }, [])
+
+  const loadFolders = useCallback(async () => {
+    const [f, r] = await Promise.all([api.mail.getFolders().catch(() => null), api.mail.getRules().catch(() => null)])
+    if (f) setFolders(f)
+    if (r) setRules(r)
+  }, [])
+
+  const labelOf = (c?: MailCategory) => BUILTIN_LABEL[c ?? 'general'] ?? folders.find(f => f.id === c)?.name ?? 'Folder'
 
   const loadThreads = useCallback(async (silent = false) => {
     if (!silent) setLoading(true)
@@ -450,6 +524,7 @@ export function MailInbox({ isAuth, isDark, onUnreadCount, initialMailId }: Mail
     loadAccounts()
     loadThreads()
   }, [loadAccounts, loadThreads])
+  useEffect(() => { loadFolders() }, [loadFolders])
 
   // Starts a background sync and waits for it (polling every 2s, at most
   // 2 min), then reloads. A sync already running is joined; without force,
@@ -538,11 +613,9 @@ export function MailInbox({ isAuth, isDark, onUnreadCount, initialMailId }: Mail
     setThreads(prev => prev.map(t => ({ ...t, unread_count: 0 })))
   }
 
-  // Moves a conversation between Inbox (general) and Others, or from OTel to
-  // the Inbox; it leaves the current list unless the view is Flagged, which shows all.
-  async function handleMoveThread(thread: MailThread, e?: React.MouseEvent) {
-    e?.stopPropagation()
-    const to = moveTarget(thread.category)
+  // Moves a conversation to Inbox, Others or a folder; it leaves the current
+  // list unless the view is Flagged, which shows all.
+  async function handleMoveThread(thread: MailThread, to: MailCategory) {
     const ok = await api.mail.moveThread(thread.account_id, thread.thread_id, to).then(() => true, err => { notifyError(err); return false })
     if (!ok) return
     if (showFlagged) {
@@ -556,18 +629,58 @@ export function MailInbox({ isAuth, isDark, onUnreadCount, initialMailId }: Mail
     setMoveNotice({ thread, to })
   }
 
-  // "Always": store the rule (it also moves the sender's existing mail), then reload the list.
-  async function handleSenderRule() {
-    if (!moveNotice) return
-    const { thread, to } = moveNotice
+  // "Always": store a rule (it also moves matching mail already synced), then reload.
+  async function handleAddRule(kind: MailRuleKind, pattern: string, to: MailCategory) {
     setMoveNotice(null)
-    const r = await api.mail.setSenderRule(thread.from_address, to).catch(err => { notifyError(err); return null })
-    if (r) await loadThreads()
+    const r = await api.mail.createRule({ kind, pattern, category: to }).catch(err => { notifyError(err); return null })
+    if (!r) return false
+    await Promise.all([loadFolders(), loadThreads()])
+    return true
   }
 
-  async function handleRemoveSenderRule(from: string) {
-    await api.mail.removeSenderRule(from).catch(notifyError)
-    setSenderRules(prev => prev.filter(r => r.from_address !== from))
+  async function handleDeleteRule(id: string) {
+    await api.mail.deleteRule(id).catch(notifyError)
+    setRules(prev => prev.filter(r => r.id !== id))
+  }
+
+  function openView(v: string) {
+    setPanel('inbox'); setView(v); setSelectedThread(null)
+  }
+
+  function toggleFolders() {
+    setFoldersOpen(o => { localStorage.setItem(FOLDERS_OPEN_KEY, o ? '0' : '1'); return !o })
+  }
+
+  async function handleCreateFolder() {
+    const name = (newFolderName ?? '').trim()
+    setNewFolderName(null)
+    if (!name) return
+    const f = await api.mail.createFolder(name).catch(err => { notifyError(err); return null })
+    if (!f) return
+    setFolders(prev => [...prev, f])
+    loadCounts()
+    openView(f.id)
+  }
+
+  async function handleRenameFolder() {
+    if (!renaming) return
+    const { id, name } = renaming
+    setRenaming(null)
+    const old = folders.find(f => f.id === id)
+    if (!name.trim() || name.trim() === old?.name) return
+    const f = await api.mail.renameFolder(id, name.trim()).catch(err => { notifyError(err); return null })
+    if (f) setFolders(prev => prev.map(x => x.id === id ? f : x))
+  }
+
+  async function handleDeleteFolder(f: MailFolder) {
+    if (!window.confirm(`Delete the folder "${f.name}"? Its mail goes back to the Inbox and its rules are removed.`)) return
+    const ok = await api.mail.deleteFolder(f.id).then(() => true, err => { notifyError(err); return false })
+    if (!ok) return
+    setFolders(prev => prev.filter(x => x.id !== f.id))
+    setRules(prev => prev.filter(r => r.category !== f.id))
+    if (view === f.id) openView('inbox')
+    else loadThreads(true)
+    loadCounts()
   }
 
   async function handleToggleThreadFlag(thread: MailThread, e?: React.MouseEvent) {
@@ -620,8 +733,10 @@ export function MailInbox({ isAuth, isDark, onUnreadCount, initialMailId }: Mail
   }, [counts.general, onUnreadCount])
 
   useEffect(() => {
-    if (panel === 'accounts') api.mail.getSenderRules().then(setSenderRules).catch(() => {})
-  }, [panel])
+    if (panel === 'accounts') loadFolders()
+  }, [panel, loadFolders])
+
+  const folderUnread = folders.reduce((n, f) => n + (counts[f.id] ?? 0), 0)
 
   useEffect(() => {
     if (!moveNotice) return
@@ -704,14 +819,69 @@ export function MailInbox({ isAuth, isDark, onUnreadCount, initialMailId }: Mail
               Others
               {counts.others > 0 && <span className="mail-badge">{counts.others}</span>}
             </button>
-            <button
-              className={`split-nav-item${panel === 'inbox' && view === 'otel' ? ' split-nav-active' : ''}`}
-              onClick={() => { setPanel('inbox'); setView('otel'); setSelectedThread(null) }}
-            >
-              <Icon name="codeBracket" size={13} />
-              OTel
-              {counts.otel > 0 && <span className="mail-badge">{counts.otel}</span>}
+            <button className="split-nav-item" onClick={toggleFolders} aria-expanded={foldersOpen}>
+              <Icon name={foldersOpen ? 'chevronDown' : 'chevronRight'} size={13} />
+              Folders
+              {!foldersOpen && folderUnread > 0 && <span className="mail-badge">{folderUnread}</span>}
             </button>
+            {foldersOpen && (
+              <div className="mail-folder-group" role="group" aria-label="Folders">
+                {folders.map(f => (
+                  renaming?.id === f.id ? (
+                    <input
+                      key={f.id}
+                      className="mail-folder-input"
+                      autoFocus
+                      value={renaming.name}
+                      maxLength={40}
+                      aria-label="Folder name"
+                      onChange={e => setRenaming({ id: f.id, name: e.target.value })}
+                      onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { nameCancelled.current = true; setRenaming(null) } }}
+                      onFocus={() => { nameCancelled.current = false }}
+                      onBlur={() => { if (nameCancelled.current) { nameCancelled.current = false; return } handleRenameFolder() }}
+                    />
+                  ) : (
+                    <div key={f.id} className={`mail-folder${panel === 'inbox' && view === f.id ? ' mail-folder-active' : ''}`}>
+                      <button
+                        className={`split-nav-item mail-nav-sub${panel === 'inbox' && view === f.id ? ' split-nav-active' : ''}`}
+                        onClick={() => openView(f.id)}
+                      >
+                        <Icon name="folder" size={13} />
+                        <span className="mail-folder-name">{f.name}</span>
+                        {(counts[f.id] ?? 0) > 0 && <span className="mail-badge">{counts[f.id]}</span>}
+                      </button>
+                      <div className="mail-folder-actions">
+                        <button className="icon-btn" onClick={() => setRenaming({ id: f.id, name: f.name })} aria-label={`Rename ${f.name}`} title="Rename">
+                          <Icon name="pencil" size={12} />
+                        </button>
+                        <button className="icon-btn" onClick={() => handleDeleteFolder(f)} aria-label={`Delete ${f.name}`} title="Delete">
+                          <Icon name="trash" size={12} />
+                        </button>
+                      </div>
+                    </div>
+                  )
+                ))}
+                {newFolderName !== null ? (
+                  <input
+                    className="mail-folder-input"
+                    autoFocus
+                    placeholder="Folder name"
+                    value={newFolderName}
+                    maxLength={40}
+                    aria-label="New folder name"
+                    onChange={e => setNewFolderName(e.target.value)}
+                    onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { nameCancelled.current = true; setNewFolderName(null) } }}
+                    onFocus={() => { nameCancelled.current = false }}
+                    onBlur={() => { if (nameCancelled.current) { nameCancelled.current = false; return } handleCreateFolder() }}
+                  />
+                ) : (
+                  <button className="split-nav-item mail-nav-sub mail-nav-new" onClick={() => setNewFolderName('')}>
+                    <Icon name="plus" size={13} />
+                    New folder
+                  </button>
+                )}
+              </div>
+            )}
             <button
               className={`split-nav-item${showFlagged ? ' split-nav-active' : ''}`}
               onClick={() => { setView('flagged'); setPanel('inbox'); setSelectedThread(null) }}
@@ -758,7 +928,7 @@ export function MailInbox({ isAuth, isDark, onUnreadCount, initialMailId }: Mail
                 <Icon name="sidebar" size={16} />
               </button>
               <span className="split-toolbar-title">
-                {showFlagged ? 'Flagged' : view !== 'inbox' ? CATEGORY_LABEL[view] : activeAccount ? accounts.find(a => a.id === activeAccount)?.label : 'Inbox'}
+                {showFlagged ? 'Flagged' : view !== 'inbox' ? labelOf(view) : activeAccount ? accounts.find(a => a.id === activeAccount)?.label : 'Inbox'}
               </span>
               {!showFlagged && unreadCount > 0 && (
                 <span style={{ fontFamily: 'var(--kp-font-mono)', fontSize: '11px', color: 'var(--kp-fg-4)' }}>{unreadCount} unread</span>
@@ -776,13 +946,27 @@ export function MailInbox({ isAuth, isDark, onUnreadCount, initialMailId }: Mail
 
             {moveNotice && (
               <div className="mail-move-notice" role="status">
-                <span>Moved to {CATEGORY_LABEL[moveNotice.to]}.</span>
-                {/* OTel is matched per repository, so a sender rule cannot move it. */}
-                {moveNotice.thread.category !== 'otel' && moveNotice.thread.from_address.includes('@') && (
-                  <button className="btn-ghost btn-sm" onClick={handleSenderRule}>
-                    Always move mail from {moveNotice.thread.from_address}
-                  </button>
-                )}
+                <span>Moved to {labelOf(moveNotice.to)}.</span>
+                {(() => {
+                  const { thread, to } = moveNotice
+                  const listId = normListId(thread.list_id)
+                  // A list rule beats a sender rule, so the sender offer is left out when one files this list.
+                  const listRuled = !!listRuleFor(rules, listId)
+                  return (
+                    <>
+                      {listId && (
+                        <button className="btn-ghost btn-sm" onClick={() => handleAddRule('list', listId, to)}>
+                          Always move list {listId}
+                        </button>
+                      )}
+                      {!listRuled && thread.from_address.includes('@') && (
+                        <button className="btn-ghost btn-sm" onClick={() => handleAddRule('sender', thread.from_address, to)}>
+                          Always move mail from {thread.from_address}
+                        </button>
+                      )}
+                    </>
+                  )
+                })()}
                 <div style={{ flex: 1 }} />
                 <button className="icon-btn" onClick={() => setMoveNotice(null)} aria-label="Dismiss"><Icon name="close" size={14} /></button>
               </div>
@@ -859,14 +1043,13 @@ export function MailInbox({ isAuth, isDark, onUnreadCount, initialMailId }: Mail
                           <Icon name="check" size={14} />
                         </button>
                       )}
-                      <button
+                      <MoveMenu
                         className="mail-item-read-btn"
-                        onClick={e => handleMoveThread(t, e)}
-                        aria-label={`Move to ${CATEGORY_LABEL[moveTarget(t.category)]}`}
-                        title={`Move to ${CATEGORY_LABEL[moveTarget(t.category)]}`}
-                      >
-                        <Icon name={(t.category ?? 'general') === 'general' ? 'archive' : 'inboxIn'} size={14} />
-                      </button>
+                        current={t.category}
+                        folders={folders}
+                        iconSize={14}
+                        onPick={to => handleMoveThread(t, to)}
+                      />
                       <button
                         className={`flag-btn${t.flagged ? ' flag-btn-active' : ''}`}
                         onClick={e => handleToggleThreadFlag(t, e)}
@@ -930,26 +1113,10 @@ export function MailInbox({ isAuth, isDark, onUnreadCount, initialMailId }: Mail
                     </button>
                   </div>
                 ))}
-                {senderRules.length > 0 && (
-                  <div className="mail-rules">
-                    <div className="mail-rules-title">Sender rules</div>
-                    {senderRules.map(r => (
-                      <div key={r.from_address} className="mail-account-row">
-                        <div className="mail-account-info">
-                          <span className="mail-account-email">{r.from_address}</span>
-                          <span className="mail-account-meta">Always to {CATEGORY_LABEL[r.category]}</span>
-                        </div>
-                        <button
-                          className="icon-btn mail-account-delete"
-                          onClick={() => handleRemoveSenderRule(r.from_address)}
-                          aria-label={`Remove rule for ${r.from_address}`}
-                        ><Icon name="close" size={14} /></button>
-                      </div>
-                    ))}
-                  </div>
-                )}
               </div>
             )}
+
+            <MailRules folders={folders} rules={rules} onAdd={handleAddRule} onDelete={handleDeleteRule} />
           </div>
         )}
       </div>
@@ -965,14 +1132,13 @@ export function MailInbox({ isAuth, isDark, onUnreadCount, initialMailId }: Mail
             </button>
             <h3 className="mail-detail-subject">{selectedThread.subject}</h3>
             {selectedThread.count > 1 && <span className="mail-count">{selectedThread.count}</span>}
-            <button
+            <MoveMenu
               className="icon-btn"
-              onClick={e => handleMoveThread(selectedThread, e)}
-              aria-label={`Move to ${CATEGORY_LABEL[moveTarget(selectedThread.category)]}`}
-              title={`Move to ${CATEGORY_LABEL[moveTarget(selectedThread.category)]}`}
-            >
-              <Icon name={(selectedThread.category ?? 'general') === 'general' ? 'archive' : 'inboxIn'} size={16} />
-            </button>
+              current={selectedThread.category}
+              folders={folders}
+              iconSize={16}
+              onPick={to => handleMoveThread(selectedThread, to)}
+            />
             <button
               className={`flag-btn${selectedThread.flagged ? ' flag-btn-active' : ''}`}
               onClick={e => handleToggleThreadFlag(selectedThread, e)}
@@ -1000,6 +1166,76 @@ export function MailInbox({ isAuth, isDark, onUnreadCount, initialMailId }: Mail
           </div>
         </div>
       )}
+    </div>
+  )
+}
+
+// Accounts → Rules: every rule grouped by where it files mail, and a form to add one.
+function MailRules({ folders, rules, onAdd, onDelete }: {
+  folders: MailFolder[]
+  rules: MailRule[]
+  onAdd: (kind: MailRuleKind, pattern: string, to: MailCategory) => Promise<boolean>
+  onDelete: (id: string) => void
+}) {
+  const [kind, setKind] = useState<MailRuleKind>('list')
+  const [pattern, setPattern] = useState('')
+  const [to, setTo] = useState<MailCategory>('')
+  const targets = [...folders, { id: 'others', name: 'Others' }, { id: 'general', name: 'Inbox' }]
+  const target = to || targets[0].id
+  const groups = targets
+    .map(t => ({ ...t, rules: rules.filter(r => r.category === t.id) }))
+    .filter(g => g.rules.length > 0)
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    if (!pattern.trim()) return
+    if (await onAdd(kind, pattern.trim(), target)) setPattern('')
+  }
+
+  return (
+    <div className="mail-rules">
+      <div className="mail-rules-title">Rules</div>
+      <form className="mail-rule-form" onSubmit={submit}>
+        <select className="mail-rule-select" value={kind} onChange={e => setKind(e.target.value as MailRuleKind)} aria-label="Rule type">
+          {(Object.keys(RULE_KIND_LABEL) as MailRuleKind[]).map(k => <option key={k} value={k}>{RULE_KIND_LABEL[k]}</option>)}
+        </select>
+        <input
+          className="mail-rule-input"
+          value={pattern}
+          onChange={e => setPattern(e.target.value)}
+          placeholder={RULE_KIND_HINT[kind]}
+          aria-label="Pattern"
+          maxLength={300}
+        />
+        <select className="mail-rule-select" value={target} onChange={e => setTo(e.target.value)} aria-label="Move to">
+          {targets.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+        </select>
+        <button type="submit" className="btn-ghost btn-sm" disabled={!pattern.trim()}>Add rule</button>
+      </form>
+      <div className="mail-rule-note">List and subject rules win over sender rules. A new rule also moves mail already here.</div>
+      {groups.length === 0 ? (
+        <div className="mail-empty">No rules yet.</div>
+      ) : groups.map(g => (
+        <div key={g.id} className="mail-rule-group">
+          <div className="mail-rule-group-title">
+            <Icon name={g.id === 'general' ? 'inboxIn' : 'folder'} size={12} />
+            {g.name}
+          </div>
+          {g.rules.map(r => (
+            <div key={r.id} className="mail-account-row">
+              <div className="mail-account-info">
+                <span className="mail-account-email">{r.pattern}</span>
+                <span className="mail-account-meta">{RULE_KIND_LABEL[r.kind]}</span>
+              </div>
+              <button
+                className="icon-btn mail-account-delete"
+                onClick={() => onDelete(r.id)}
+                aria-label={`Remove rule ${r.pattern}`}
+              ><Icon name="close" size={14} /></button>
+            </div>
+          ))}
+        </div>
+      ))}
     </div>
   )
 }
