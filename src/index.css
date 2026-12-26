@@ -4414,6 +4414,11 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible, [tabindex]
   /* The owner dragged the line above a band (News): it keeps that height and its panels scroll inside. */
   .ov-newsband.ov-fixed { flex: 0 0 var(--ov-news-h); min-height: 0; }
   .ov-newsband.ov-fixed > .ov-panel { flex: 1 1 auto; overflow-y: auto; }
+  /* Sized by hand, each category's list fills the band's height (more titles in a taller band) and scrolls inside. */
+  /* A column keeps its label and two rows; a band smaller than that scrolls as a whole, as before. */
+  .ov-newsband.ov-fixed .ov-newscols { --ov-news-row: calc(var(--kp-text-xs) * 1.5 + 13px); flex: 1 1 auto; min-height: 0; grid-auto-rows: minmax(calc(var(--ov-news-row) * 3), 1fr); }
+  .ov-newsband.ov-fixed .ov-newscols .ov-group { display: flex; flex-direction: column; min-height: 0; }
+  .ov-newsband.ov-fixed .ov-newslist { max-height: none; flex: 1 1 auto; min-height: calc(var(--ov-news-row) * 2); }
   .ov-news { border-bottom: none; padding-top: var(--kp-space-3); padding-bottom: var(--kp-space-2); }
   /* The chat button floats over the bottom right corner: the locked band's unlock button keeps clear of it. */
   .ov-chat-clear .ov-secure-head { padding-right: 78px; }
