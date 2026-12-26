@@ -6,7 +6,7 @@ import { Empty, Loading } from './Ui'
 import { Icon } from './Icons'
 import { useSidebarOpen } from '../lib/useSidebarOpen'
 
-type Panel = 'inbox' | 'accounts'
+type Panel = 'inbox' | 'rules' | 'accounts'
 
 const BUILTIN_LABEL: Record<string, string> = { general: 'Inbox', others: 'Others' }
 const RULE_KIND_LABEL: Record<MailRuleKind, string> = { list: 'List', subject: 'Subject', sender: 'Sender' }
@@ -733,7 +733,7 @@ export function MailInbox({ isAuth, isDark, onUnreadCount, initialMailId }: Mail
   }, [counts.general, onUnreadCount])
 
   useEffect(() => {
-    if (panel === 'accounts') loadFolders()
+    if (panel === 'rules') loadFolders()
   }, [panel, loadFolders])
 
   const folderUnread = folders.reduce((n, f) => n + (counts[f.id] ?? 0), 0)
@@ -888,6 +888,13 @@ export function MailInbox({ isAuth, isDark, onUnreadCount, initialMailId }: Mail
             >
               <Icon name="flag" size={16} />
               Flagged
+            </button>
+            <button
+              className={`split-nav-item${panel === 'rules' ? ' split-nav-active' : ''}`}
+              onClick={() => { setPanel('rules'); setSelectedThread(null) }}
+            >
+              <Icon name="funnel" size={13} />
+              Rules
             </button>
             <button
               className={`split-nav-item${panel === 'accounts' ? ' split-nav-active' : ''}`}
@@ -1066,6 +1073,16 @@ export function MailInbox({ isAuth, isDark, onUnreadCount, initialMailId }: Mail
               </div>
             )}
           </>
+        ) : panel === 'rules' ? (
+          <div className="mail-accounts-panel">
+            <div className="split-toolbar">
+              <button className="icon-btn" onClick={() => setSidebarOpen(o => !o)} aria-label="Toggle sidebar">
+                <Icon name="sidebar" size={16} />
+              </button>
+              <span className="split-toolbar-title">Rules</span>
+            </div>
+            <MailRules folders={folders} rules={rules} onAdd={handleAddRule} onDelete={handleDeleteRule} />
+          </div>
         ) : (
           <div className="mail-accounts-panel">
             <div className="split-toolbar">
@@ -1115,8 +1132,6 @@ export function MailInbox({ isAuth, isDark, onUnreadCount, initialMailId }: Mail
                 ))}
               </div>
             )}
-
-            <MailRules folders={folders} rules={rules} onAdd={handleAddRule} onDelete={handleDeleteRule} />
           </div>
         )}
       </div>
@@ -1170,7 +1185,7 @@ export function MailInbox({ isAuth, isDark, onUnreadCount, initialMailId }: Mail
   )
 }
 
-// Accounts → Rules: every rule grouped by where it files mail, and a form to add one.
+// Rules panel: every rule grouped by where it files mail, and a form to add one.
 function MailRules({ folders, rules, onAdd, onDelete }: {
   folders: MailFolder[]
   rules: MailRule[]
@@ -1194,7 +1209,6 @@ function MailRules({ folders, rules, onAdd, onDelete }: {
 
   return (
     <div className="mail-rules">
-      <div className="mail-rules-title">Rules</div>
       <form className="mail-rule-form" onSubmit={submit}>
         <select className="mail-rule-select" value={kind} onChange={e => setKind(e.target.value as MailRuleKind)} aria-label="Rule type">
           {(Object.keys(RULE_KIND_LABEL) as MailRuleKind[]).map(k => <option key={k} value={k}>{RULE_KIND_LABEL[k]}</option>)}
